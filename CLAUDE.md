@@ -14,6 +14,7 @@ macOS 圖片檢視與輕量編輯工具：SwiftUI 外殼加 AppKit 圖片畫布�
 - **`QXimg.xcodeproj` 由 `project.yml` 產生，不進版控。** 改專案設定請改 `project.yml`。
 - **改產品行為之前**先讀 [決定檔](docs/human/decisions.md) 對應的一節；那裡的每一列都是 Owner 確認過的，要改先問 Owner。
 - **commit 與 push 由製作人（主對話）在驗收後執行**，工作包不自行 commit。
+- **commit 的作者與提交者只能用 GitHub 的 noreply 信箱**，和現有的 commit 相同。這個 repo 的身分設在 `git config --local`；重新 clone 之後要先設好再 commit。push 之前用 `git log --format='%ae %ce' | sort -u` 確認沒有別的信箱。
 
 ## 參考專案（唯讀，不要修改）
 

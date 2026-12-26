@@ -16,3 +16,4 @@
 | 發佈流程 | [agents/release.md](agents/release.md) | 執行或修改 `Scripts/release.sh`、準備發佈新版本時 |
 | 量測結果 | [agents/measurements.md](agents/measurements.md) | 比較改動前後的速度與記憶體，或驗收效能要求時 |
 | 待處理清單 | [issues/2026-12-25-roadmap.md](issues/2026-12-25-roadmap.md) | 規劃下一期，或發現當下不修的問題要記下來時 |
+| 0.1.0 發佈紀錄 | [devlog/2026-12-26-qximg-0.1.0.md](devlog/2026-12-26-qximg-0.1.0.md) | 要查 0.1.0 的成品、驗證過與沒驗證到的項目時；不是現行規格 |

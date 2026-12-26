@@ -8,7 +8,10 @@ Requires macOS 15 or later, on Apple silicon or Intel. The Intel build has not b
 
 ## Install
 
-There is no released version yet. For now, [build it from source](#build-from-source).
+1. Download the DMG from the [latest release](https://github.com/whodidthese/QXimg/releases/latest).
+2. Open it and drag QXimg to Applications.
+
+The app is signed with a Developer ID and notarized by Apple.
 
 ## Features
 
@@ -82,3 +85,7 @@ For tests and everything else, see the [development notes](docs/agents/developme
 ## Roadmap
 
 Planned fixes and improvements are in the [roadmap](docs/issues/2026-12-25-roadmap.md) (in Traditional Chinese).
+
+## License
+
+QXimg is released under the [MIT License](LICENSE).

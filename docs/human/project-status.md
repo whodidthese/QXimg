@@ -13,19 +13,19 @@
 
 ## 上次結果
 
-2026-12-26 M5 的發佈腳本驗收通過，但只驗證了不需要 Developer ID 的部分：`Scripts/release.sh --local-test`（本機簽章）會另外建置一份發佈版、檢查架構、授權項目、版本與資源，並做出 DMG；會用到 Developer ID 的兩種模式不在終端機裡執行就直接拒絕。Developer ID 簽章、時間戳記、公證、裝訂票證與 Gatekeeper 的檢查沒有執行過，要由 Owner 照[發佈流程](../agents/release.md)執行。0.1 的功能（M0 到 M4）都已完成：單元測試 223 項、App 內自我測試 633 項全部通過（螢幕亮著時）。只有真人能確認的項目列在 T-0265、T-0266、T-0268、T-0275 與[待處理清單](../issues/2026-12-25-roadmap.md)。
+2026-12-26 QXimg 0.1.0 的 DMG 做出來了：Owner 執行 `Scripts/release.sh`，成品通過 Apple 公證，AI 以唯讀方式核對過簽章、票證與 Gatekeeper 的判定（見 [0.1.0 發佈紀錄](../devlog/2026-12-26-qximg-0.1.0.md)）。已加上 MIT 授權，README 的「安裝」改成從 GitHub Releases 下載。為了不讓私人信箱隨 commit 公開，本機的歷史已經重建，作者改用 GitHub 的 noreply 信箱；本機沒有設定 remote，等 Owner 重新建立 GitHub 上的 repo。DMG 還沒有上傳到 GitHub Releases。
 
 ## 下一步
 
-1. 實機驗收 M1（T-0265）、M2（T-0266）、M3（T-0268）與 M4（T-0275），用 `dist/QXimg.app`，並回覆記事本「M3 實機驗收清單」G 段與「M4 實機驗收清單」D、E、G 段的決定 — Owner（你）
-2. 正式發佈 0.1.0（T-0276，步驟在看板記事本「0.1.0 發佈步驟」）：存好公證用的登入資料（T-0264）後，在「終端機」執行 `Scripts/release.sh --skip-notarize` 確認簽章，再執行 `Scripts/release.sh`；把結果或錯誤訊息告訴 AI — Owner（你）
-3. 發佈之後：更新 README 的「安裝」、寫 `docs/devlog/` 的發佈紀錄 — AI
+1. 在 GitHub 重新建立空的 `whodidthese/QXimg`（不要勾選 README、.gitignore 與授權），建好後告訴 AI — Owner（你）
+2. 加回 remote、push，並把 repo 設定對齊 QXfc：描述、關閉 Projects 與 Actions；公開之後保護 `main` 與 `v*` 標籤（不能刪除、不能強制 push）、開啟私下回報安全問題 — AI，push 前先問 Owner
+3. 上傳 0.1.0 到 GitHub Releases（T-0276）：標籤 `v0.1.0`，說明在 `dist/release-notes-0.1.0.md` — Owner（你）
 
 ## Owner 待辦
 
-- 存好公證用的登入資料（T-0264）：`xcrun notarytool store-credentials "qximg-notary" --apple-id <Apple ID> --team-id GQLJL6AM7K`。2026-12-25 檢查時這台 Mac 沒有已存的設定檔，所以要存一次；之後找到 QXfc 用的 `qxfc-notary` 的話也可以沿用，執行時在前面加 `NOTARY_PROFILE=qxfc-notary`。Developer ID Application 憑證已經在鑰匙圈裡（2026-12-25 確認），和 QXfc 共用同一張。
-- 決定 README 的授權條款（QXfc 用的是 MIT），並提供截圖。
-- 決定 repo 要不要公開：現在是私有的，GitHub Releases 只有 Owner 看得到。
+- 實機驗收 M1（T-0265）、M2（T-0266）、M3（T-0268）與 M4（T-0275），並回覆記事本「M3 實機驗收清單」G 段與「M4 實機驗收清單」D、E、G 段的決定。
+- repo 公開之後，「里程碑驗收通過後由主對話 push」這條規則要不要改。沒有回覆之前，AI 每次 push 前先問。
+- README 的截圖（可以之後再補）。
 
 ## 已確認決定
 

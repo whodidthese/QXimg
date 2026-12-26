@@ -81,7 +81,7 @@ xcrun notarytool log <上面列出的 id> --keychain-profile "qximg-notary"
 
 ## 發佈之後
 
-1. Owner 從 `dist/QXimg-<版本>.dmg` 實際安裝一次，確認打得開；再上傳到 GitHub Releases，標籤指向腳本印出的 commit。
+1. Owner 從 `dist/QXimg-<版本>.dmg` 實際安裝一次，確認打得開；再上傳到 GitHub Releases：標籤 `v<版本>`、標題 `QXimg <版本>`、附上 DMG，說明先英文後繁體中文，並寫上 DMG 的 SHA-256。標籤指向腳本印出的 commit，或之後只多了文件的 commit。
 2. AI 更新 `README.md` 與 `README.zh-Hant.md` 的「安裝」：下載連結與安裝步驟。
 3. AI 在 `docs/devlog/` 寫一頁發佈紀錄：版本、日期、commit、檔案大小、sha256、驗證過與沒有驗證的項目；並在[文件索引](../README.md)加上連結。
 

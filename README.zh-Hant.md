@@ -8,7 +8,10 @@ macOS 上的快速圖片檢視器，附有收集圖片用的工作空間與輕�
 
 ## 安裝
 
-還沒有發佈的版本，目前要[從原始碼建置](#從原始碼建置)。
+1. 從[最新版本](https://github.com/whodidthese/QXimg/releases/latest)下載 DMG。
+2. 打開 DMG，把 QXimg 拖到「應用程式」。
+
+App 以 Developer ID 簽章，並通過 Apple 公證。
 
 ## 功能
 
@@ -82,3 +85,7 @@ Scripts/build.sh
 ## 後續規劃
 
 預計的修正與改進記在[待處理清單](docs/issues/2026-12-25-roadmap.md)。
+
+## 授權
+
+QXimg 以 [MIT 授權](LICENSE)釋出。
