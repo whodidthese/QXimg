@@ -1,0 +1,102 @@
+# QXimg 的 Xcode 專案定義。QXimg.xcodeproj 由這個檔案產生，不進版控：
+#   xcodegen generate
+name: QXimg
+options:
+  bundleIdPrefix: com.hotsteed
+  deploymentTarget:
+    macOS: "15.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    # Swift 6 語言模式：完整的並行檢查。沒有開「預設隔離在 MainActor」，介面與狀態型別要自己標 @MainActor。
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: GQLJL6AM7K
+    DEAD_CODE_STRIPPING: YES
+  configs:
+    # 發佈版同時支援 Apple 晶片與 Intel；Debug 只建置目前這台 Mac 的架構。
+    Release:
+      ARCHS: arm64 x86_64
+      ONLY_ACTIVE_ARCH: NO
+
+targets:
+  QXimg:
+    type: application
+    platform: macOS
+    sources:
+      - path: QXimg
+        excludes:
+          - "**/.gitkeep"
+    info:
+      path: QXimg/Support/Info.plist
+      properties:
+        CFBundleDisplayName: QXimg
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.photography
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: "© 2026 Hotsteed"
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Image File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.image
+          - CFBundleTypeName: Folder
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.folder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hotsteed.qximg
+        PRODUCT_NAME: QXimg
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        # 圖示由 Scripts/make-icon.swift 產生。沒有自訂的強調色。
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        COMBINE_HIDPI_IMAGES: YES
+      configs:
+        # 除錯版用自己的識別碼。系統會自動把一些狀態寫進以識別碼為名的設定檔，
+        # `--isolated` 管不到這些；分開之後，測試就不會動到已安裝的 QXimg 的設定。
+        # 除錯版因此沒有「文件」等資料夾的存取權限，測試用的檔案要放在暫存資料夾（見 Scripts/selftest.sh）。
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.hotsteed.qximg.debug
+
+  # 邏輯測試：直接把影像層、編輯層、檔案層、保存層與版面計算的原始碼編進測試 bundle，不需要啟動 App。
+  QXimgTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: QXimgTests
+      - path: QXimg/Imaging
+        excludes:
+          - "**/.gitkeep"
+      - path: QXimg/Editing
+      - path: QXimg/Files
+      - path: QXimg/Stores
+      - path: QXimg/Layout
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hotsteed.qximg.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  QXimg:
+    build:
+      targets:
+        QXimg: all
+        QXimgTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - QXimgTests
+    archive:
+      config: Release
