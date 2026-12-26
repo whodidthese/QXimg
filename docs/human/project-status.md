@@ -13,18 +13,18 @@
 
 ## 上次結果
 
-2026-12-26 QXimg 0.1.0 的 DMG 做出來了：Owner 執行 `Scripts/release.sh`，成品通過 Apple 公證，AI 以唯讀方式核對過簽章、票證與 Gatekeeper 的判定（見 [0.1.0 發佈紀錄](../devlog/2026-12-26-qximg-0.1.0.md)）。已加上 MIT 授權，README 的「安裝」改成從 GitHub Releases 下載。為了不讓私人信箱隨 commit 公開，GitHub 上的 repo 由 Owner 重新建立，歷史從 0.1.0 開始，作者用 GitHub 的 noreply 信箱。repo 目前是私有的，DMG 還沒有上傳到 GitHub Releases。
+2026-12-26 QXimg 0.1.0 的 DMG 做出來了：Owner 執行 `Scripts/release.sh`，成品通過 Apple 公證，AI 以唯讀方式核對過簽章、票證與 Gatekeeper 的判定（見 [0.1.0 發佈紀錄](../devlog/2026-12-26-qximg-0.1.0.md)）。GitHub 上的 repo 已公開，設定比照 QXfc：MIT 授權、保護 `main` 與 `v*` 標籤、可以私下回報安全問題；歷史從 0.1.0 開始，作者用 GitHub 的 noreply 信箱。DMG 還沒有上傳到 GitHub Releases。
 
 ## 下一步
 
-1. 決定 repo 什麼時候改成公開。公開之後才能設的：保護 `main` 與 `v*` 標籤（不能刪除、不能強制 push）、開啟私下回報安全問題，比照 QXfc — Owner（你）決定，AI 執行
-2. 上傳 0.1.0 到 GitHub Releases（T-0276）：標籤 `v0.1.0`，說明在 `dist/release-notes-0.1.0.md` — Owner（你）
-3. 實機驗收 M1（T-0265）、M2（T-0266）、M3（T-0268）與 M4（T-0275），並回覆記事本「M3 實機驗收清單」G 段與「M4 實機驗收清單」D、E、G 段的決定 — Owner（你）
+1. 上傳 0.1.0 到 GitHub Releases（T-0276）：標籤 `v0.1.0`，說明在 `dist/release-notes-0.1.0.md` — Owner（你）
+2. 實機驗收 M1（T-0265）、M2（T-0266）、M3（T-0268）與 M4（T-0275），並回覆記事本「M3 實機驗收清單」G 段與「M4 實機驗收清單」D、E、G 段的決定 — Owner（你）
+3. 依驗收結果修正，需要時排 0.1.1 — AI
 
 ## Owner 待辦
 
-- 上面「下一步」的三項。
-- repo 公開之後，「里程碑驗收通過後由主對話 push」這條規則要不要改。沒有回覆之前，AI 每次 push 前先問。
+- 上面「下一步」的第 1、2 項。
+- repo 已經公開，「里程碑驗收通過後由主對話 push」這條規則要不要改。沒有回覆之前，AI 每次 push 前先問。
 - README 的截圖（可以之後再補）。
 
 ## 已確認決定
