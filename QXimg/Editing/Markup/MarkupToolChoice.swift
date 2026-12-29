@@ -2,9 +2,6 @@
 enum MarkupToolChoice: String, CaseIterable, Sendable {
     case select, arrow, rectangle, ellipse, line, pen, highlighter, text, mosaic
 
-    /// 已經接到面板、選單與快捷鍵的工具。文字還不能輸入，所以沒有它。
-    static let available = allCases.filter { $0 != .text }
-
     /// 畫出來的物件。「選取」是 `nil`。
     var tool: MarkupTool? { MarkupTool(rawValue: rawValue) }
 
@@ -23,6 +20,6 @@ enum MarkupToolChoice: String, CaseIterable, Sendable {
         }
     }
 
-    /// 這個按鍵對應的工具。不是工具的按鍵，或工具還不能用時是 `nil`。
-    static func pressed(_ keyCode: UInt16) -> MarkupToolChoice? { available.first { $0.keyCode == keyCode } }
+    /// 這個按鍵對應的工具，不是工具的按鍵是 `nil`。
+    static func pressed(_ keyCode: UInt16) -> MarkupToolChoice? { allCases.first { $0.keyCode == keyCode } }
 }

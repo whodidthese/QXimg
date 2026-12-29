@@ -44,8 +44,6 @@ extension SelfTest {
 
     private static func add() async -> Bool { await run(press(2, "d", .command)) }
     private static func move() async -> Bool { await run(press(2, "D", [.command, .shift])) }
-    private static func undo() async -> Bool { await run(press(6, "z", .command)) }
-    private static func redo() async -> Bool { await run(press(6, "Z", [.command, .shift])) }
     /// 等檔案工作與畫面都結束。
     private static func run(_ handled: Bool) async -> Bool {
         await app.fileTask?.value

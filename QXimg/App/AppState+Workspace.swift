@@ -11,8 +11,13 @@ extension AppState {
     /// 把目前的圖（網格裡是所有選取的）送進工作空間。
     func sendToWorkspace(_ mode: TransferMode) {
         let targets = selectedItems
-        guard !targets.isEmpty, mode == .copy || !isChangingFile, let folder = workspaceOrChoose() else { return }
-        send(targets.map(\.url), originals: targets, into: folder, mode: mode)
+        guard !targets.isEmpty, mode == .copy || !isChangingFile else { return }
+        // 已經在工作空間的資料夾裡的不會搬走。
+        let isInside = settings.workspace?.path == targets.first.map { ($0.path as NSString).deletingLastPathComponent }
+        confirmLeaving(if: mode == .move && includesCurrent(targets) && !isInside) { [self] in
+            guard mode == .copy || !isChangingFile, let folder = workspaceOrChoose() else { return }
+            send(targets.map(\.url), originals: targets, into: folder, mode: mode)
+        }
     }
 
     /// 拖到工作空間分頁的檔案，等於複製。
@@ -72,8 +77,9 @@ extension AppState {
                 isInWorkspace = true
             }
             reportTransfer(results, mode: mode, unsupported: new.filter { !images.contains($0) }, offersUndo: !receipts.isEmpty)
-            // 等待期間使用者已經換到別張時不再跳。
-            if mode == .copy, !originals.isEmpty, settings.advancesAfterAdding, !isGridVisible, !receipts.isEmpty, current?.path == shown?.path {
+            // 等待期間使用者已經換到別張時不再跳。有還沒輸出的標記時留在這一張：加入工作空間不會丟掉標記。
+            if mode == .copy, !originals.isEmpty, settings.advancesAfterAdding, !isGridVisible, !receipts.isEmpty, current?.path == shown?.path,
+               !hasUnsavedMarkups, markupInput == nil {
                 step(1)
             }
         }
@@ -159,11 +165,14 @@ extension AppState {
     /// 點工作空間分頁的一列：清單換成工作空間，順序與面板相同。
     func openWorkspaceItem(at position: Int) {
         guard let folder = settings.workspace, workspace.items.indices.contains(position) else { return }
-        leaveGrid()
-        let item = workspace.items[position].item
-        history.record(item.url, isFolder: false)
-        if source == .workspace(folder), let known = items.firstIndex(where: { $0.path == item.path }) { return show(at: known) }
-        openList(workspace.items.map(\.item), index: position, source: .workspace(folder))
+        let list = workspace.items.map(\.item), item = list[position]
+        // 就是畫面上這一張時，只換清單。
+        confirmLeaving(if: item != current) { [self] in
+            leaveGrid()
+            history.record(item.url, isFolder: false)
+            if source == .workspace(folder), let known = items.firstIndex(where: { $0.path == item.path }) { return move(to: known) }
+            openList(list, index: position, source: .workspace(folder))
+        }
     }
 
     /// 資料夾分頁顯示的資料夾：清單的來源，或目前這張圖所在的地方。

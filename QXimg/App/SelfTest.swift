@@ -58,6 +58,15 @@ enum SelfTest {
         return NSApp.mainMenu?.performKeyEquivalent(with: real) == true
     }
 
+    /// ⌘Z 與 ⇧⌘Z，等檔案工作與畫面都結束。
+    @discardableResult static func undo() async -> Bool { await finishWork(after: press(6, "z", .command)) }
+    @discardableResult static func redo() async -> Bool { await finishWork(after: press(6, "Z", [.command, .shift])) }
+    private static func finishWork(after handled: Bool) async -> Bool {
+        await app.fileTask?.value
+        await DebugHarness.settle()
+        return handled
+    }
+
     static func open(_ urls: URL...) async {
         app.open(urls: urls)
         await DebugHarness.settle()
@@ -180,10 +189,15 @@ enum SelfTest {
         await testWorkspaceFeatures(samples, work)
         await testEditing(samples, work)
         await testMarkup(samples, work)
+        await testMarkupText(samples, work)
+        await testMarkupLeaving(samples, work)
+        await testMarkupCopy(samples, work)
         await testSettings(samples, work)
         check("不出現空白：整個過程圖層內容沒有被清掉過", canvas.blankCount == 0, "\(canvas.blankCount)")
         await exportBeforeQuitting(samples, work)
         await openSettingsBeforeClosing(samples)
+        // 真的關一次：放棄標記，匯出做完之後 App 結束。
+        await markBeforeClosing()
         finish()
     }
 
@@ -191,6 +205,7 @@ enum SelfTest {
     static var trashedFiles: Set<URL> = []
 
     private static func finish() {
+        dropBoard.releaseGlobally()
         let left = trashedFiles.filter { FileManager.default.fileExists(atPath: $0.path) }
         for url in left { try? FileManager.default.removeItem(at: url) }
         check("垃圾桶：測試檔全部清掉", trashedFiles.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "\(trashedFiles)")
@@ -315,7 +330,7 @@ enum SelfTest {
         check("縮圖列：只替看得到的項目產生縮圖", (1...80).contains(app.pipeline.statistics.thumbnails), "\(app.pipeline.statistics)")
 
         var panels: [NSOpenPanel] = []
-        app.runOpenPanel = { panels.append($0); return .cancel }
+        app.runOpenPanel = { panels.append($0); return nil }
         let count = app.openNumber
         check("⌘O：叫出打開對話框", press(31, "o", .command) && panels.count == 1, "\(panels.count)")
         if let panel = panels.first {
@@ -324,7 +339,7 @@ enum SelfTest {
                   && panel.allowedContentTypes == [.image, .folder])
         }
         check("打開對話框：按取消不會開檔", app.openNumber == count)
-        app.runOpenPanel = { _ in .cancel }
+        app.runOpenPanel = { _ in nil }
 
         await testDrop(["naming/img10.png", "naming/圖片 一.png", "naming/a b.png"].map(sample))
         var fronted = 0
@@ -336,31 +351,35 @@ enum SelfTest {
 
     /// 用模擬的拖曳把檔案丟進視窗，走 SwiftUI 接收拖放的同一段程式。
     private static func testDrop(_ files: [URL]) async {
-        guard let window, let content = window.contentView else { return }
-        let pasteboard = NSPasteboard(name: .init("com.hotsteed.qximg.selftest"))
+        let count = app.openNumber
+        check("拖放：畫布上接受檔案", drop(files))
+        _ = await waitUntil { app.openNumber > count }
+        await DebugHarness.settle()
+        check("拖放：多個檔案一次全部收到", app.openNumber == count + 1 && names == ["圖片 一.png", "a b.png", "img10.png"].sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending }, "\(names)")
+    }
+
+    /// 檔案是之後才讀的，所以到最後才放掉。
+    private static let dropBoard = NSPasteboard(name: .init("com.hotsteed.qximg.selftest"))
+
+    /// 回傳視窗有沒有接受。開檔在之後的主佇列工作裡。
+    static func drop(_ files: [URL]) -> Bool {
+        guard let window, let content = window.contentView else { return false }
+        let pasteboard = dropBoard
         pasteboard.clearContents()
         pasteboard.writeObjects(files as [NSURL])
-        defer { pasteboard.releaseGlobally() }
 
         func destination(_ view: NSView) -> NSView? {
             if !view.registeredDraggedTypes.isEmpty { return view }
             return view.subviews.lazy.compactMap(destination).first
         }
-        guard let target = destination(content.superview ?? content) else {
-            check("拖放：視窗接受檔案", false, "找不到接受拖放的檢視")
-            return
-        }
-        let count = app.openNumber
+        guard let target = destination(content.superview ?? content) else { return false }
         let info = SimulatedDrag(window: window, pasteboard: pasteboard, location: CGPoint(x: 20, y: 120))
         _ = target.draggingEntered(info)
         _ = target.draggingUpdated(info)
         let accepted = target.prepareForDragOperation(info) && target.performDragOperation(info)
         target.concludeDragOperation(info)
-        check("拖放：畫布上接受檔案", accepted, "\(type(of: target))")
-        _ = await waitUntil { app.openNumber > count }
-        await DebugHarness.settle()
-        check("拖放：多個檔案一次全部收到", app.openNumber == count + 1 && names == ["圖片 一.png", "a b.png", "img10.png"].sorted {
-            $0.localizedStandardCompare($1) == .orderedAscending }, "\(names)")
+        return accepted
     }
 
     // MARK: - 切換
@@ -675,6 +694,13 @@ enum SelfTest {
 
         press(KeyShortcuts.Key.return)
         _ = await waitUntil { editor != nil }
+        // 這時復原紀錄裡有剛才的改名。欄位裡的 ⌘Z 只還原打的字，不可以還原到檔案。
+        typeText("typed.png")
+        let undid = press(6, "z", .command)
+        await app.fileTask?.value
+        await pause(300)
+        check("改名欄位裡 ⌘Z：還原打的字，不動到檔案", undid && editor?.string == "zz.png" && app.current?.name == "zz.png" && exists("zz.png") && !exists("img2.png")
+              && app.undoManager.canUndo, "\(editor?.string ?? "nil") \(status)")
         editor?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         check("Esc：取消改名", await waitUntil { window?.attachedSheet == nil } && app.renameDraft == nil && exists("zz.png"))
     }

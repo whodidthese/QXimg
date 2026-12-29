@@ -109,6 +109,14 @@ extension AppState {
     func moveToTrash(_ targets: [FileItem]) {
         // 上一個還沒做完就再按一次時不理會，才不會丟到還沒看到的圖。
         guard !targets.isEmpty, !isChangingFile else { return }
+        confirmLeaving(if: includesCurrent(targets)) { self.trashAndReport(targets) }
+    }
+
+    /// 這批檔案裡有畫面上這一張，移走之後會換圖。
+    func includesCurrent(_ targets: [FileItem]) -> Bool { targets.contains { $0.path == current?.path } }
+
+    private func trashAndReport(_ targets: [FileItem]) {
+        guard !isChangingFile else { return }
         isChangingFile = true
         enqueue { [self] in
             defer { isChangingFile = false }
@@ -169,7 +177,7 @@ extension AppState {
         noteListChange()
     }
 
-    /// 放回清單並顯示它。使用者已經打開別的地方時，清單不動。
+    /// 放回清單並顯示它。使用者已經打開別的地方時，清單不動；畫面上的圖有還沒輸出的標記時，只放回去、不換圖。
     private func returnToList(_ returned: [FileItem], from change: FileChange) async {
         while true {
             let folder = source.folder.map(FolderListing.path(of:))
@@ -200,7 +208,8 @@ extension AppState {
                 setGridSelection(selection, anchor: selection.first, lead: selection.first)
                 if let position = selection.first { grid?.reveal(position) }
             } else {
-                setList(list, index: list.firstIndex { $0.path == first.path }, source: source)
+                let staying = hasUnsavedMarkups || markupInput != nil ? current : nil
+                setList(list, index: list.firstIndex { $0.path == (staying ?? first).path }, source: source)
             }
             return noteListChange()
         }
@@ -209,8 +218,14 @@ extension AppState {
     // MARK: 復原與重做（編輯的步驟在 `AppState+Edit.swift` 登記）
 
     /// 檔案操作與編輯在同一個順序裡。拖曳裁切框或標記的途中，兩者都只是取消這一次拖曳。
-    func undoChange() { if isDraggingEdit { cancelEditDrag() } else { undoManager.undo() } }
-    func redoChange() { if isDraggingEdit { cancelEditDrag() } else { undoManager.redo() } }
+    func undoChange() {
+        endTextInput()
+        if isDraggingEdit { cancelEditDrag() } else { undoManager.undo() }
+    }
+    func redoChange() {
+        endTextInput()
+        if isDraggingEdit { cancelEditDrag() } else { undoManager.redo() }
+    }
 
     func register(_ change: FileChange) {
         // UndoManager 不會留住對象。
@@ -279,6 +294,8 @@ extension AppState {
                 didTrash(trashed)
                 change.kind = .export(url, trashed: trashed)
                 change.isApplied = false
+                // 匯出的檔案不在了，標記就不算輸出過。
+                savedMarkups = nil
                 removeFromList(items.filter { $0.path == url.path }, for: change)
             } catch {
                 forget(change)
@@ -408,7 +425,9 @@ extension AppState {
     }
 
     /// 檔案立刻放進剪貼簿；圖片資料要在背景解碼與編碼，好了再補上。動畫圖放的是畫面上那一格。
+    /// 有旋轉、裁切或標記時，改成拷貝編輯後的結果。
     func copyImage() {
+        if copiesEdited { return copyEditedImage() }
         let targets = selectedItems
         guard let item = targets.first else { return }
         let board = pasteboard

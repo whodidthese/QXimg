@@ -4,7 +4,7 @@
 #       Scripts/bench.sh ui：在真正的 App 裡量測切換、開檔、記憶體與主執行緒，數字在 build/bench/ui.json。約 1 分鐘。
 #       Scripts/bench.sh panel：同上，但開著側邊面板（1000 個檔案的工作空間分頁），數字在 build/bench/panel.json。
 #       Scripts/bench.sh workspace：量測加入大檔案、1 萬張的網格與工作空間分頁，數字在 build/bench/workspace.json。約 2 分鐘。
-#       Scripts/bench.sh edit：在真正的 App 裡量測拖曳裁切框、旋轉、匯出與標記，數字在 build/bench/edit.json。約 1 分半鐘。
+#       Scripts/bench.sh edit：在真正的 App 裡量測拖曳裁切框、旋轉、匯出、⌘C 與標記，數字在 build/bench/edit.json。約 1 分半鐘。
 #       Scripts/bench.sh export：large 的每張圖輸出成各種格式的時間與記憶體，數字在 build/bench/export.json。約 1 分鐘。
 # 用法：Scripts/bench.sh decode [資料夾…] | ui | panel | workspace | edit | export
 #       decode 沒有指定資料夾時，量測試圖的 large 與 basic，加上系統內附的桌面圖片（最多 12 張）。
@@ -88,8 +88,9 @@ if e:
     print(f"E3 2400 萬像素的 JPEG 存成 JPEG（{len(e['export'])} 次，要求 2000）：{summary(e['export'])}")
     print(f"K3 拖曳馬賽克，預覽跟上（{len(e['mosaicDelay'])} 次，要求 50）：{summary(e['mosaicDelay'])}")
     print(f"  完整解析度（{len(e['mosaicDelayFull'])} 次）：{summary(e['mosaicDelayFull'])}")
+    print(f"⌘C 2400 萬像素加 20 個標記，到剪貼簿有內容（{len(e['copy'])} 次）：{summary(e['copy'])}")
     print(f"K1 的線條留下 {e['strokePoints']} 個點")
-    print("主執行緒單次被佔住的最長時間（E1、K1、K2、K3 要求 20，E3 要求 50）")
+    print("主執行緒單次被佔住的最長時間（E1、K1、K2、K3、打字要求 20，E3、⌘C 要求 50）")
     for name, value in r["longestStall"].items(): print(f"  {name}：{value:.1f}")
     print(f"拖曳期間解碼的次數：{e['decodesWhileDragging']}；出現空白的次數：{r['blankCount']}")
     sys.exit()

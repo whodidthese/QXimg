@@ -1,6 +1,6 @@
 # QXimg 標記的程式介面
 
-> 狀態：Active。各節是現況。已經接到畫布、面板、選單與快捷鍵；還沒有的是文字的輸入、離開圖片前的詢問、⌘C 拷貝編輯後的圖片。
+> 狀態：Active。各節是現況。已經接到畫布、面板、選單與快捷鍵。
 > 權威範圍：`QXimg/Editing/Markup` 的型別、簽名、用法與容易用錯的地方，標記怎麼畫、怎麼進到輸出，以及怎麼接到 `AppState` 與畫布。行為的規則在 [標記規格](../contracts/markup-spec.md)；裁切、旋轉與輸出的流程在 [編輯與輸出的程式介面](editing.md)。
 
 什麼時候讀：碰標記的工具、選取、文字、馬賽克，或改標記在輸出裡的樣子之前。
@@ -14,6 +14,7 @@
 | `MarkupHitTest.swift` | 點到哪個物件、哪個控制點 |
 | `MarkupStroke.swift` | 手繪的精簡與平滑（`StrokeCurve`） |
 | `MarkupTextLayout.swift` | 文字的排版與字體 |
+| `MarkupTextInput.swift` | 一次文字輸入與它的結果、輸入游標的位置、離開前要不要問（`needsSaving(since:)`） |
 | `MarkupDrawing.swift` | 每個物件的 `CGPath` 與樣式、畫進 `CGContext` |
 | `Mosaic.swift` | 格子的位置（`MosaicGrid`）、畫面用的 `MosaicPreview` |
 | `MarkupToolChoice.swift` | 介面上的九個工具（含「選取」）與按鍵 |
@@ -99,8 +100,7 @@ Markup.text(content, at: 點的位置, style: style, canvas: canvas)     // 沒�
 
 - **一律用圖片像素的字級排版，再把整個檢視縮放到畫面的大小**（圖層的轉換或 `scaleUnitSquare`）。系統字體在不同字級的字距不同，直接用畫面上的字級，寬度會和輸出對不上。表情符號的字寬也不和字級成正比。
 - 每一行一樣高，和有沒有中文、表情符號無關。輸入框要設 `NSParagraphStyle` 的 `minimumLineHeight`、`maximumLineHeight` 都是 `layout.lineHeight`，`lineFragmentPadding` 與 `textContainerInset` 是 0，也不自動換行。
-- **輸入框用 TextKit 2**（`NSTextView(usingTextLayoutManager: true)`）。同樣的設定，TextKit 2 的基線和這裡相差不到 0.1 像素；TextKit 1 的中文行約低字級的 7%、空白行約 21%（macOS 27，只用排版物件比對過，沒有看過真的輸入框）。碰到 `layoutManager` 會讓 `NSTextView` 換回 TextKit 1。
-- Tab 的寬度沒有特別處理，和輸入框可能不同。
+- **輸入框用 TextKit 2**（`NSTextView(usingTextLayoutManager: true)`）。同樣的設定，TextKit 2 每一行的基線都比這裡高一個固定的量（字級 74 時約 0.4 像素），輸入框量出來再往下移；TextKit 1 的中文行與空白行會差更多，而且每行不同，沒辦法這樣補。碰到 `layoutManager` 會讓 `NSTextView` 換回 TextKit 1。
 
 ## 畫法
 
@@ -150,17 +150,42 @@ let preview = await MosaicPreview.make(rect: rect, image: decoded.image, imageSi
 ### 畫布
 
 - `MarkupRenderer` 的圖層放在文件 view 裡、圖片之上，座標是圖片像素，用一個 `affineTransform` 換算。縮放、捲動與裁切框的拖曳都不必碰它；`CAShapeLayer` 在任何倍率都清楚。只重算 `Markup` 有變的物件。
-- 有表情符號的文字畫成一張圖當圖層內容，長邊最多 2048 像素，再放大會比輸出模糊。
+- 有表情符號的文字畫成一張圖當圖層內容，一個圖片像素畫 4 點，長邊最多 2048 點，再放大會比輸出模糊。系統把表情符號對齊到整數的點，畫得太疏時，結束輸入會看到它跳一下；很寬的文字受 2048 限制，高倍率時仍可能差超過 1 個螢幕像素。
 - 馬賽克每個物件一次算一個，算的期間又變了就只補算最後一次。
 - 外框與控制點是 `MarkupSelectionView`，在裁切框之上，跟著 `updateCropOverlay()` 更新。
-- `mouseDown` 的順序：畫圖的工具 → `markupTarget(at:)`（控制點、物件）→ 點兩下縮放 → 裁切 → 平移。空白處要沒有拖動就放開才取消選取。
+- `mouseDown` 的順序：結束輸入 → 文字工具 → 畫圖的工具 → `markupTarget(at:)`（控制點、物件；點兩下文字是改內容）→ 點兩下縮放 → 裁切 → 平移。空白處要沒有拖動就放開才取消選取。
 - `cacheDisplay` 不套用最近點放大，截圖裡的馬賽克是模糊的；自我測試用 `CARenderer` 檢查真正的樣子。
 
-### 接下一步的地方
+### 文字輸入
 
-- **文字工具**：從 `MarkupToolChoice.available` 的排除拿掉，面板、選單與 `T` 就會出現；`beginDrawing` 對文字會是 `nil`，要在 `mouseDown` 的那一段另外處理。輸入框放進文件 view，或疊在 `selectionOverlay` 的位置並跟著 `positionChanged()` 移動。點兩下文字目前是選取，接在 `beginMarkupDrag(at:)`。焦點是 `NSText` 時單鍵快捷鍵已經不作用。
-- **離開前詢問**：會丟掉標記的入口是 `show(at:)`、`open(urls:)`、`setEditPanel(false)`、`enterGrid()`、丟垃圾桶與搬移、關閉視窗與結束 App。`startEditing()` 是丟掉的那一刻，太晚了。還沒有「上次匯出之後又改過」的記錄。
-- **⌘C**：`copyImage()`（`AppState+Files.swift`），用 `state.hasEdits` 判斷，`makeExportRequest()` 與 `ImageExporter.pngData` 產生內容。
+`App/AppState+MarkupText.swift` 管開始與結束，`Views/MarkupTextEditor.swift` 是輸入框，`MarkupTextInput` 是「正在輸入什麼」與結束後的結果（純計算）。
+
+- `markupInput` 不是 `nil` 就是正在輸入。`beginTextInput(at:scale:)` 新建，`beginTextInput(editing:at:)` 改現有的；期間 `edit` 不變，`endTextInput()` 才用 `change(to:from:)` 記一步，內容與樣式都沒變就不記。`discardTextInput()` 不留下內容，只有 `startEditing()` 用。
+- **會動到編輯、匯出或離開這張圖的函式，第一行都要先 `endTextInput()`**，它沒有在輸入時什麼都不做。
+- 對齊的做法：`MarkupTextView`（TextKit 2）用圖片像素的字級與 `MarkupTextLayout` 的行高排版，外面一層用 `setBoundsSize` 整個縮放。大小、輸入游標與點擊的位置都由 `MarkupTextLayout` 算（`caret(at:)`、`index(at:)`），不問 `NSTextView`。
+- 還有兩個修正：`baselineGap` 補上 TextKit 2 的基線差，它會隨倍率放大；`ExactTextFragment` 關掉系統把字對齊螢幕像素的做法，不然中文一行會差約 1 像素。自我測試比對結束前後的像素，相差 1 個螢幕像素以內（符合視窗、200%、400%）。
+- 外框與輸入游標是輸入框自己的圖層，任何倍率都一樣粗；系統的輸入游標設成透明，因為它會跟著縮小。
+- 輸入框是畫布的子 view，由 `positionChanged()` 跟著圖片移動。捲動與縮放手勢轉給捲動區。它可以比畫布大，所以 `ImageCanvasView` 設了 `clipsToBounds`；拿掉的話，超出的部分會畫到側邊面板上。
+- `MarkupText.cleaned` 把各種換行統一成 `\n`，Tab 換成四個空白：定位點很多或很遠時，CoreText 與 TextKit 2 的位置不同。
+- 選字中（`hasMarkedText()`）的 Return、⌘Return、Esc 都歸輸入法。在外面點一下會留下選到一半的字。
+- 還原用輸入框自己的 `UndoManager`。`AppCommand` 的 ⌘Z 走 `undoTyping()`：還原的字帶著當時的樣式，要換成現在的。
+- 結束輸入的那一串點擊（包含第二下）由畫布的 `ignoresClicks` 擋下。焦點移到別的地方也算結束輸入。
+
+### 離開前的詢問
+
+`App/AppState+Discard.swift`。會丟掉標記的入口都包在 `confirmLeaving(if:then:otherwise:)` 裡，**原本的事（包含檔案與清單的改變）全部放在 `then`**。它先結束輸入、取消拖曳，不必問就直接做。
+
+- 判斷是 `hasUnsavedMarkups`：目前的標記和 `savedMarkups`（上次匯出、另存或 ⌘C 成功時的）不同。比形狀、樣式與上下順序，不比 `id`。`noteSaved(_:number:)` 記錄，`editNumber` 對不上（期間換了圖）就不記。還原匯出之後清掉記錄。
+- 會問的入口：`show(at:)`（方向鍵、滾輪、觸控板、縮圖列）、`open(urls:)`（⌘O、⌘V、拖放、Finder、歷史、資料夾分頁）、`openWorkspaceItem`、`setEditPanel(false)`、`enterGrid()`、`moveToTrash(_:)`、搬移到工作空間、`WindowDelegate.windowShouldClose`、`applicationShouldTerminate`（含重新啟動、登出）。新的入口照做；`startEditing()` 已經是丟掉的那一刻，在那裡問太晚。
+- 不經過詢問的版本是 `move(to:)`、`switchEditPanel(_:)`、`switchToGrid()`、`trashAndReport`，只給已經問過或不必問的地方用。
+- 加入工作空間後的自動跳下一張、⌘Z 還原丟掉或搬走的檔案，有還沒輸出的標記時留在原圖，不跳也不問。
+- 已經在問的時候又來一個，取代原本要做的事，不會有第二個對話框。別的 sheet（改名、另存）開著時，等它關掉再重新判斷。
+- `DiscardAlert` 是真正的對話框，自我測試換掉 `app.askToDiscard`。中文的「取消」系統不會給 Esc，英文的「Cancel」不會是預設按鈕，所以按鍵自己判斷。
+- `WindowDelegate` 包住 SwiftUI 原本的視窗 delegate，只攔 `windowShouldClose`，其他都轉送。
+
+### 拷貝編輯後的圖片
+
+`copyImage()` 在 `copiesEdited`（面板開著、不在網格、`hasEdits`）時改走 `copyEditedImage()`：用 `makeExportRequest()` 與 `ImageExporter.pngData`，排進 `fileTask`。期間剪貼簿的 `changeCount` 變了就不寫；連按幾次只做最後一次；換了圖仍然會完成。
 
 ## 輸出
 

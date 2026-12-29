@@ -188,12 +188,14 @@ private final class ShapeLayer: CAShapeLayer {
 private final class PictureLayer: PlainLayer {
     /// 長邊的上限。再大的文字用縮小的版本，主執行緒才不會停頓。
     private static let maximumSide = 2048.0
+    /// 一個圖片像素最多畫成幾點。系統把表情符號對齊到整數的點，畫得密，放大之後的位置才和輸入時相同，也比較清楚。
+    private static let maximumScale = 4.0
 
     func show(_ drawing: MarkupDrawing, in canvas: PixelSize) {
         let area = drawing.bounds.intersection(CGRect(x: 0, y: 0, width: canvas.width, height: canvas.height)).integral
         contents = nil
         guard !area.isEmpty else { return }
-        let scale = min(1, Self.maximumSide / max(area.width, area.height))
+        let scale = min(Self.maximumScale, Self.maximumSide / max(area.width, area.height))
         let width = max(1, Int(area.width * scale)), height = max(1, Int(area.height * scale))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,

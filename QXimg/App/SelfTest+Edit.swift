@@ -39,12 +39,6 @@ extension SelfTest {
 
     // MARK: 工具
 
-    private static func makeFolder(_ work: URL, _ name: String, _ files: [(URL, String)] = []) -> URL {
-        let folder = work.appendingPathComponent(name, isDirectory: true)
-        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (source, name) in files { try? manager.copyItem(at: source, to: folder.appendingPathComponent(name)) }
-        return folder
-    }
     private static func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
     private static func exists(_ url: URL) -> Bool { manager.fileExists(atPath: url.path) }
     /// 包含隱藏檔。
@@ -57,8 +51,6 @@ extension SelfTest {
         await DebugHarness.settle()
         return handled
     }
-    @discardableResult private static func undo() async -> Bool { await run(press(6, "z", .command)) }
-    @discardableResult private static func redo() async -> Bool { await run(press(6, "Z", [.command, .shift])) }
     @discardableResult private static func export() async -> Bool { await run(press(14, "e", .command)) }
     /// ⇧⌘S 先在背景讀原檔的資訊才跳出對話框。
     @discardableResult private static func saveAs() async -> Bool {
@@ -75,7 +67,6 @@ extension SelfTest {
         settings.saveFolder = nil
     }
 
-    private static var edit: EditState { app.edit ?? EditState(imageSize: PixelSize(width: 1, height: 1)) }
     private static var editStatus: String { "\(app.edit.map { "\($0.rotation) \($0.crop) \($0.ratio)" } ?? "nil") \(status)" }
 
     /// 框在圖片內、大小合理，而且符合比例。

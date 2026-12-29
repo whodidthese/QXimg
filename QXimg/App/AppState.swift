@@ -20,6 +20,12 @@ protocol ImageCanvas: AnyObject {
     func stopCropDrag()
     /// 標記的工具、選取，或正在拖的那一個（`AppState.markupDrag`）改變了。
     func markupChanged()
+    /// 顯示文字輸入框並取得焦點。`point` 是輸入游標要放的位置（圖片的像素），`nil` 是最後。
+    func beginText(_ input: MarkupTextInput, at point: CGPoint?)
+    /// 輸入框裡的字換成這個樣式。
+    func setTextStyle(_ style: MarkupStyle)
+    /// 關掉輸入框，回傳裡面的字。
+    func endText() -> String?
 }
 
 /// 縮圖網格。由 `Views/GridView.swift` 實作。
@@ -35,7 +41,8 @@ protocol ImageGrid: AnyObject {
 /// App 的全部狀態與操作。畫面只讀這裡的值、呼叫這裡的方法。
 ///
 /// 檔案操作在 `AppState+Files.swift`，工作空間與側邊面板在 `AppState+Workspace.swift`，網格在 `AppState+Grid.swift`，
-/// 編輯與匯出在 `AppState+Edit.swift`，標記的操作在 `AppState+Markup.swift`。
+/// 編輯與匯出在 `AppState+Edit.swift`，標記的操作在 `AppState+Markup.swift` 與 `AppState+MarkupText.swift`，
+/// 離開前的詢問在 `AppState+Discard.swift`。
 @MainActor
 @Observable
 final class AppState {
@@ -155,11 +162,25 @@ final class AppState {
     var markupSelection: MarkupSelection?
     let markupSettings = MarkupSettings(defaults: AppEnvironment.defaults)
     @ObservationIgnored var markupDrag: MarkupDrag?
+    /// 正在輸入的文字。內容在畫布的輸入框裡。
+    var markupInput: MarkupTextInput?
+
+    // MARK: 離開前的詢問（`AppState+Discard.swift`）
+
+    /// 每次從頭開始編輯就加一，晚到的匯出結果才不會算在別張圖上。
+    @ObservationIgnored var editNumber = 0
+    /// 這張圖上次成功匯出、另存或拷貝時的標記。
+    @ObservationIgnored var savedMarkups: [Markup]?
+    @ObservationIgnored var pendingLeave: PendingLeave?
+    @ObservationIgnored var leaveObserver: (any NSObjectProtocol)?
+    /// 按了幾次拷貝編輯後的圖片，只做最後一次。
+    @ObservationIgnored var copyNumber = 0
 
     // MARK: 可替換的外部動作（自我測試不可以動到使用者的剪貼簿、焦點與對話框）
 
     @ObservationIgnored var pasteboard = NSPasteboard.general
-    @ObservationIgnored var runOpenPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
+    /// 選要打開的檔案。取消時回傳 `nil`。
+    @ObservationIgnored var runOpenPanel: (NSOpenPanel) -> [URL]? = { $0.runModal() == .OK ? $0.urls : nil }
     @ObservationIgnored var bringToFront: (NSWindow?) -> Void = { window in
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -172,6 +193,10 @@ final class AppState {
         guard let window else { return done(nil) }
         panel.beginSheetModal(for: window) { done($0 == .OK ? panel.url : nil) }
     }
+    /// 在視窗上問要不要放棄標記。回答 `true` 是放棄。
+    @ObservationIgnored var askToDiscard: (NSWindow, @escaping @MainActor (Bool) -> Void) -> Void = { DiscardAlert.ask(on: $0, $1) }
+    /// 告訴系統可不可以結束 App。
+    @ObservationIgnored var replyToQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
     /// 清理暫存檔時的「現在」。檔案的狀態變更時間不能設成過去，所以測試改的是這裡。
     @ObservationIgnored var currentDate: () -> Date = { Date() }
     /// 開始把檔案往外拖。拖曳會接管使用者的滑鼠。
@@ -265,6 +290,10 @@ final class AppState {
     ///   使用者才能從那裡往上離開。
     func open(urls: [URL], isBrowsing: Bool = false) {
         guard !urls.isEmpty else { return }
+        confirmLeaving { self.startOpening(urls, isBrowsing: isBrowsing) }
+    }
+
+    private func startOpening(_ urls: [URL], isBrowsing: Bool) {
         if !isBrowsing { leaveGrid() }
         openNumber += 1
         let number = openNumber
@@ -328,8 +357,7 @@ final class AppState {
         panel.allowedContentTypes = [.image, .folder]
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
-        guard runOpenPanel(panel) == .OK else { return }
-        open(urls: panel.urls)
+        if let urls = runOpenPanel(panel) { open(urls: urls) }
     }
 
     /// Finder 複製的檔案，或是檔案路徑文字。
@@ -479,8 +507,20 @@ final class AppState {
         show(at: min(max(index + offset, 0), items.count - 1))
     }
 
+    /// 有還沒輸出的標記時先問。
     func show(at target: Int) {
         guard items.indices.contains(target), target != index else { return }
+        let item = items[target]
+        confirmLeaving { [self] in
+            // 問的期間清單可能變了。
+            let isSame = items.indices.contains(target) && items[target].path == item.path
+            if let target = isSame ? target : items.firstIndex(where: { $0.path == item.path }) { move(to: target) }
+        }
+    }
+
+    /// 不詢問。
+    func move(to target: Int) {
+        guard target != index else { return }
         index = target
         watcher?.follow(items[target].path)
         showCurrent()
@@ -544,6 +584,7 @@ final class AppState {
             if isEditPanelVisible { animation?.pause() }
         }
         if keepsEdit {
+            endTextInput()
             cancelEditDrag()
             loadExportInput()
         } else { startEditing() }

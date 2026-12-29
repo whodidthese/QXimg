@@ -25,7 +25,7 @@
 | `Scripts/bench.sh ui` | 在真正的視窗裡量測切換、開檔、記憶體與主執行緒停頓，約 1 分鐘 | 印出摘要；原始數字在 `build/bench/ui.json` |
 | `Scripts/bench.sh panel` | 和 `ui` 相同的項目，但側邊面板開著 | 原始數字在 `build/bench/panel.json` |
 | `Scripts/bench.sh workspace` | 加入 200 MB 的檔案、1 萬張的網格、1000 個檔案的工作空間分頁，約 2 分鐘 | 原始數字在 `build/bench/workspace.json` |
-| `Scripts/bench.sh edit` | 拖曳裁切框、旋轉、匯出與標記（K1 到 K3），約 1 分半鐘 | 原始數字在 `build/bench/edit.json` |
+| `Scripts/bench.sh edit` | 拖曳裁切框、旋轉、匯出、⌘C、標記（K1 到 K3）與打字，約 1 分半鐘 | 原始數字在 `build/bench/edit.json` |
 | `Scripts/bench.sh export` | `large/` 的每張圖輸出成各種格式的時間與記憶體，加上標記的 K4 與計算時間，約 1 分鐘 | 印出表格；原始數字在 `build/bench/export.json` |
 | `Scripts/check-strings.sh` | 檢查四種語言的翻譯有沒有缺漏 | 每個目錄都是「0 個問題」 |
 | `swift Scripts/make-icon.swift` | 重新產生 App Icon（見「App Icon」） | 印出寫入的張數；圖要自己打開看 |
@@ -63,11 +63,12 @@
 | `--edit on` | 打開編輯面板 |
 | `--crop-ratio <比例>`、`--rotate <次數>`、`--crop <x>,<y>,<寬>,<高>`、`--crop-drag on` | 先轉、再換比例、再擺裁切框（像素，只用在自由比例）；停在正在拖曳的樣子。要搭配 `--edit on` |
 | `--markups on`、`--markup-tool <工具>`、`--markup-select <第幾個>` | 每種標記各放一個（`App/MarkupSamples.swift`）、選工具、選取（從 0 起算）。要搭配 `--edit on` |
+| `--text-input <文字>` | 停在正在輸入文字的樣子，`/` 是換行。要搭配 `--edit on` |
 | `--long-side <像素>`、`--percent <數字>`、`--format <格式>`、`--quality <數字>` | 輸出設定，要搭配 `--edit on` |
 | `--export on` | 匯出目前這張，會真的寫進 `--workspace` 的資料夾或原圖旁 |
 | `--then-open <路徑>` | 開檔之後再開一次，用來拍不支援的檔案的訊息 |
 | `--trash on` | 把目前這張丟進垃圾桶，拍完放回 |
-| `--present info\|rename`、`--rename-to <名稱>` | 打開資訊視窗或改名輸入框；填入名稱並送出 |
+| `--present info\|rename\|discard`、`--rename-to <名稱>` | 打開資訊視窗、改名輸入框或放棄標記的詢問；填入名稱並送出 |
 | `--menu <txt>` | 把選單的文字寫成檔案 |
 | `--selftest <樣本> --selftest-work <資料夾>` | 跑 `SelfTest` |
 | `--bench-ui <樣本> --bench-work <資料夾> --bench-out <json>`、`--bench-part closed\|panel\|workspace\|edit` | 跑 `UIBench` 的其中一部分 |
@@ -76,7 +77,7 @@
 
 - 每個參數都要帶值，落單的參數會被 AppKit 當成要開啟的文件。
 - `--snapshot`、`--selftest`、`--bench-ui`、`--bench-decode` 與 `--bench-export` 沒有搭配 `--isolated` 會直接結束。超過 180 秒（`--bench-ui` 與 `--bench-export` 是 420 秒）沒跑完也會強制結束。
-- 用到這些參數時，剪貼簿、Finder、打開與儲存對話框、搶焦點、重新啟動都換成替身，不影響正在使用這台 Mac 的人。垃圾桶是真的，所以測試檔名要含 UUID 或程序編號，用完放回再刪。
+- 用到這些參數時，剪貼簿、Finder、打開與儲存對話框、放棄標記的詢問、搶焦點、重新啟動都換成替身，不影響正在使用這台 Mac 的人。垃圾桶是真的，所以測試檔名要含 UUID 或程序編號，用完放回再刪。
 - 介面語言用 `-AppleLanguages "(zh-Hant)"` 指定，不要寫進設定。
 - App 自己的設定一律經過 `AppEnvironment.defaults`。用 `UserDefaults.standard` 或沒指定 store 的 `@AppStorage`，隔離就會失效。
 
@@ -100,6 +101,7 @@
 | `MarkupTests` | 標記的大小表、建立、Shift、手繪的精簡與平滑、旋轉、點擊判定、控制點、移動與調整、文字的外框 |
 | `MarkupExportTests` | 標記輸出後的像素：沒蓋到的不變、裁切、方向、馬賽克的平均、顏色與透明度、畫面與輸出一致、PNG 資料、馬賽克的預覽 |
 | `MarkupInterfaceTests` | 標記的工具與按鍵、樣式的保存、選取的外框與控制點 |
+| `MarkupTextInputTests` | 結束輸入的結果、換行與 Tab 的整理、輸入游標的位置、離開前要不要問 |
 | `LanguageSettingsTests` | 系統的語言代碼對應到四種語言之一、語言設定的讀寫；重新啟動的小程序會等舊的程序結束、參數原封不動 |
 | `StoreTests` | `HistoryStore`（去重、上限、合併寫入、壞掉的檔案）、`WorkspaceSettings` 與 `EditSettings` |
 
@@ -112,14 +114,17 @@
 
 ## 自我測試
 
-`Scripts/selftest.sh`。檢視的部分在 `App/SelfTest.swift`，側邊面板、加入工作空間、歷史與網格在 `App/SelfTest+Workspace.swift`，編輯、匯出、另存與暫存檔的清理在 `App/SelfTest+Edit.swift`，標記在 `App/SelfTest+Markup.swift`，設定視窗、全螢幕的外觀與面板控制項的寬度在 `App/SelfTest+Settings.swift`。
+`Scripts/selftest.sh`，共 980 項，約 2 分鐘。檢視的部分在 `App/SelfTest.swift`，側邊面板、加入工作空間、歷史與網格在 `App/SelfTest+Workspace.swift`，編輯、匯出、另存與暫存檔的清理在 `App/SelfTest+Edit.swift`，標記在 `App/SelfTest+Markup.swift`，標記的文字輸入在 `App/SelfTest+MarkupText.swift`，離開前的詢問與拷貝編輯後的圖片在 `App/SelfTest+MarkupLeaving.swift`，設定視窗、全螢幕的外觀與面板控制項的寬度在 `App/SelfTest+Settings.swift`。
 
 - 滑鼠用合成的 `NSEvent` 直接交給檢視，按鍵用 `press`，往外拖用 `app.startDrag` 攔下，選資料夾用 `app.chooseFolder`、儲存對話框用 `app.runSavePanel` 代替，「一天以前」用 `app.currentDate` 換掉現在的時間。
 - 還原「加入」會把複本丟進垃圾桶。App 丟進垃圾桶的每一個檔案都經過 `app.didTrash` 記下位置，全部測完後逐一刪掉。**途中強制結束 App 會留下它們**，檔名是 `a1-`、`m2-`、`g07-` 之類的開頭加 8 個十六進位字元（編輯的是 `e1-`、`f1-`、`s1-`、`u1-` 等，標記的是 `m1-`、`p-`、`r1-`），以及一個 `.qximg-<UUID>`。
 - App 在背景時系統一律回答沒有主要視窗。「設定視窗在最前面」是把 `app.keyWindow` 換成替身；⌘W 分成選單項目與 `performClose` 兩段檢查。
 - 設定視窗與面板標題的選單是 SwiftUI 畫的，用真的滑鼠事件點，選單打開後由 `MenuSpy` 記下內容再關掉。測試期間畫面上會閃一下選單。
 - 標記的畫面和輸出逐點比對：`cacheDisplay` 截畫布，另外用 `CARenderer` 合成一次，後者才看得出馬賽克的最近點放大。沒有 Metal 時略過後者，在輸出裡記一行。
-- 最後一步是在設定視窗還開著時關閉主視窗，App 要自己結束；30 秒內沒有結束算失敗。
+- 離開前的詢問用 `app.askToDiscard` 換成計數與指定的回答，每一個入口都測「取消後什麼都沒變」與「放棄後做完」。真正的對話框只檢查 `DiscardAlert.make()` 的按鈕。「結束 App」用 `app.replyToQuit` 攔下，不會真的結束。
+- 輸入法用 `setMarkedText` 模擬選字中的狀態，沒有經過真的輸入法。
+- 輸入框的還原以「系統處理過一個事件」分組。測試裡要分成兩步時用 `nextEvent()` 送一個空事件，只等時間不會分開。
+- 最後一步是在設定視窗還開著、有還沒輸出的標記時關閉主視窗（替身回答「放棄」），App 要自己結束；30 秒內沒有結束算失敗。
 - App 結束後，腳本會檢查結束前才記的一筆歷史有寫進檔案，以及結束前才按的匯出有完整寫完、沒有留下暫存檔。
 - 全螢幕的行為用通知模擬，不真的進入全螢幕。
 

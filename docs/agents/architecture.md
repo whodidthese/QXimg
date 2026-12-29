@@ -111,7 +111,7 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 - 新圖還沒好之前不呼叫 `show`，舊圖留在畫面上（規格 P3）。`blankCount` 記錄圖層變空的次數，自我測試與量測用它確認沒有閃動。
 - 拖曳時可以超出邊界、放開後彈回，靠 `CanvasClipView.allowsOverscroll` 暫時放寬。
 - 動畫由 `AnimationPlayer` 在背景先解好下一格，時間到了用 `replace` 換上。
-- 編輯面板開著時，畫布另外有一份 `edit`：旋轉是圖層的轉換，裁切框是疊在上面的單色圖層，標記是文件 view 裡的向量圖層，都不重畫圖片（見 [editing.md](editing.md)、[markup.md](markup.md)）。`edit` 是 `nil` 時行為和沒有編輯功能一樣。
+- 編輯面板開著時，畫布另外有一份 `edit`：旋轉是圖層的轉換，裁切框是疊在上面的單色圖層，標記是文件 view 裡的向量圖層，文字輸入框是疊在最上面的子 view，都不重畫圖片（見 [editing.md](editing.md)、[markup.md](markup.md)）。`edit` 是 `nil` 時行為和沒有編輯功能一樣。
 
 ## 狀態
 
@@ -125,6 +125,8 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 | `AppState+Grid.swift` | 進出網格、選取、縮圖大小 |
 | `AppState+Edit.swift` | 編輯面板、裁切、旋轉與它們的復原、匯出與另存、暫存檔的清理 |
 | `AppState+Markup.swift` | 標記的工具、選取、樣式與拖曳 |
+| `AppState+MarkupText.swift` | 標記的文字：開始與結束輸入 |
+| `AppState+Discard.swift` | 離開這張圖之前問要不要放棄標記 |
 | `AppState+Settings.swift` | 設定視窗在前面時擋下哪些指令、全螢幕的外觀、重新啟動 |
 | `AppCommand.swift` | 全部指令。選單、按鍵、工具列、右鍵選單都呼叫 `perform(_:)`，不能做的時候由它判斷 |
 | `Presentation.swift` | 狀態換成介面文字：副標題、倍率、資訊欄位、錯誤訊息 |
@@ -141,8 +143,9 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 - 編輯的步驟（`EditStep`）登記在同一個 `undoManager`，每一步是獨立的對象，換圖時才能只移除它們。
 - 還原時，檔案只放回原本那一份清單（`FileChange.listNumber` 等於現在的 `listNumber`）；已經換了清單就只還原檔案。
 - 重做加入或搬移會得到新的憑據，`FileChange` 裡換成新的。只有成功的那些會進入紀錄。
-- 剪貼簿、Finder、打開對話框、選工作空間（`chooseFolder`）、儲存對話框（`runSavePanel`）、清理時的現在（`currentDate`）、開始拖曳（`startDrag`）、把視窗帶到前面、目前的主要視窗（`keyWindow`）、重新啟動（`relaunch`）都是可替換的屬性，除錯工具用它們隔離使用者的環境。新增會碰到系統的動作時照做。
-- 拷貝圖片直接用 `ImageDecoder` 解完整等級，不經過管線，才不會擠掉目前畫面的快取。
+- 剪貼簿、Finder、打開對話框、選工作空間（`chooseFolder`）、儲存對話框（`runSavePanel`）、放棄標記的詢問（`askToDiscard`）、回覆系統能不能結束（`replyToQuit`）、清理時的現在（`currentDate`）、開始拖曳（`startDrag`）、把視窗帶到前面、目前的主要視窗（`keyWindow`）、重新啟動（`relaunch`）都是可替換的屬性，除錯工具用它們隔離使用者的環境。新增會碰到系統的動作時照做。
+- 拷貝圖片直接用 `ImageDecoder` 解完整等級，不經過管線，才不會擠掉目前畫面的快取。編輯面板開著而且有編輯時，改成拷貝編輯後的 PNG（見 [markup.md](markup.md)）。
+- **會離開目前這張圖的操作都要經過 `confirmLeaving`**，標記還沒輸出時才會先問。入口列在 [markup.md](markup.md) 的「離開前的詢問」。
 
 ### 加一個指令
 
@@ -153,7 +156,7 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 
 ### 結束 App
 
-`applicationShouldTerminate` 回傳 `.terminateLater`，等進行中的檔案工作（包含匯出）與 `history.flush()` 完成才回覆。關閉主視窗就結束（`WindowController.onClose`），不靠系統的「最後一個視窗關閉」，因為設定視窗可能還開著。
+`applicationShouldTerminate` 回傳 `.terminateLater`，標記還沒輸出時先問（取消就回覆不結束），再等進行中的檔案工作（包含匯出）與 `history.flush()` 完成才回覆。關閉主視窗就結束（`WindowController.onClose`），不靠系統的「最後一個視窗關閉」，因為設定視窗可能還開著。
 
 ## 設定視窗
 

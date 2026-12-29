@@ -29,7 +29,7 @@ private struct MarkupTools: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(MarkupToolChoice.available, id: \.self) { tool in
+            ForEach(MarkupToolChoice.allCases, id: \.self) { tool in
                 let isSelected = tool == selected && isEnabled
                 Button { app.perform(.setMarkupTool(tool)) } label: {
                     Image(systemName: tool.symbol)
@@ -121,7 +121,7 @@ extension MarkupToolChoice {
         case .line: "line.diagonal"
         case .pen: "scribble"
         case .highlighter: "highlighter"
-        case .text: "textformat"
+        case .text: "t.square"
         case .mosaic: "checkerboard.rectangle"
         }
     }

@@ -29,27 +29,27 @@ extension SelfTest {
 
     // MARK: 工具
 
-    private static func makeFolder(_ work: URL, _ name: String, _ files: [(URL, String)] = []) -> URL {
+    static func makeFolder(_ work: URL, _ name: String, _ files: [(URL, String)] = []) -> URL {
         let folder = work.appendingPathComponent(name, isDirectory: true)
         try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
         for (source, name) in files { try? manager.copyItem(at: source, to: folder.appendingPathComponent(name)) }
         return folder
     }
 
-    private static var edit: EditState { app.edit ?? EditState(imageSize: PixelSize(width: 1, height: 1)) }
-    private static var markups: [Markup] { app.edit?.markups ?? [] }
-    private static var markupStatus: String {
+    static var edit: EditState { app.edit ?? EditState(imageSize: PixelSize(width: 1, height: 1)) }
+    static var markups: [Markup] { app.edit?.markups ?? [] }
+    static var markupStatus: String {
         "工具 \(app.markupTool) 選取 \(app.markupSelection.map { "\($0.tool)" } ?? "無") 物件 \(markups.map { "\($0.tool) \($0.frame)" }) 裁切 \(edit.crop) 步驟 \(app.editSteps.count) \(status)"
     }
 
     /// 圖片的像素在畫布上的位置。
-    private static func at(_ x: Double, _ y: Double) -> CGPoint {
+    static func at(_ x: Double, _ y: Double) -> CGPoint {
         guard let rect = canvas.geometry?.imageRect(origin: canvas.clipView.bounds.origin, at: canvas.scale) else { return .zero }
         return CGPoint(x: rect.minX + x * rect.width / Double(edit.canvasSize.width), y: rect.maxY - y * rect.height / Double(edit.canvasSize.height))
     }
 
     /// 從一個像素拖到另一個像素。
-    private static func drag(_ from: (Double, Double), _ to: (Double, Double), shift: Bool = false, releases: Bool = true) {
+    static func drag(_ from: (Double, Double), _ to: (Double, Double), shift: Bool = false, releases: Bool = true) {
         let modifiers: NSEvent.ModifierFlags = shift ? .shift : []
         mouse(.leftMouseDown, at: at(from.0, from.1), modifiers: modifiers)
         for step in 1...4 {
@@ -58,7 +58,7 @@ extension SelfTest {
         }
         if releases { mouse(.leftMouseUp, at: at(to.0, to.1), modifiers: modifiers) }
     }
-    private static func click(_ x: Double, _ y: Double) {
+    static func click(_ x: Double, _ y: Double) {
         mouse(.leftMouseDown, at: at(x, y))
         mouse(.leftMouseUp, at: at(x, y))
     }
@@ -77,19 +77,17 @@ extension SelfTest {
     }
 
     /// 直接放一個物件進目前的圖片，算一步。
-    @discardableResult private static func place(_ markup: Markup) -> Markup {
+    @discardableResult static func place(_ markup: Markup) -> Markup {
         app.change(to: edit.adding(markup), from: edit)
         return markup
     }
-    private static func box(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ color: MarkupColor = .red) -> Markup {
+    static func box(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ color: MarkupColor = .red) -> Markup {
         Markup(shape: .rectangle(MarkupRect(CGRect(x: x, y: y, width: width, height: height))), style: MarkupStyle(color: color, size: .large))
     }
 
-    private static func undo() async { press(6, "z", .command); await app.fileTask?.value }
-    private static func redo() async { press(6, "Z", [.command, .shift]); await app.fileTask?.value }
 
     /// 換一張乾淨的圖，打開面板。
-    private static func start(_ samples: URL, _ path: String = "basic/photo_3000x2000.jpg") async {
+    static func start(_ samples: URL, _ path: String = "basic/photo_3000x2000.jpg") async {
         app.setEditPanel(false)
         await open(samples.appendingPathComponent(path))
         app.setEditPanel(true)
@@ -143,7 +141,8 @@ extension SelfTest {
         await start(samples)
         check("打開面板：工具是「選取」", app.markupTool == .select && app.markupSelection == nil)
         let crop = edit.crop
-        for choice in MarkupToolChoice.available.dropFirst() {
+        // 文字是用點的，在 `testMarkupText`。
+        for choice in MarkupToolChoice.allCases.dropFirst() where choice != .text {
             await start(samples)
             guard let tool = choice.tool else { continue }
             press(choice.keyCode)
@@ -294,7 +293,7 @@ extension SelfTest {
         press(MarkupToolChoice.pen.keyCode)
         check("改用畫圖的工具：取消選取", app.markupSelection == nil)
 
-        // 文字物件：這一版還不能輸入，但可以顯示、選取、移動、改樣式與刪除。
+        // 文字物件：和其他物件一樣可以顯示、選取、移動、改樣式與刪除。輸入在 `testMarkupText`。
         await start(samples)
         for content in ["QXimg 標記", "OK 👍"] {
             guard let text = Markup.text(content, at: CGPoint(x: 900, y: 1400), style: MarkupStyle(color: .black, size: .large), canvas: edit.canvasSize) else {
@@ -368,10 +367,9 @@ extension SelfTest {
 
     private static func testMarkupKeys(_ samples: URL) async {
         await start(samples)
-        for tool in MarkupToolChoice.available.reversed() {
+        for tool in MarkupToolChoice.allCases.reversed() {
             check("按鍵：\(tool)", press(tool.keyCode) && app.markupTool == tool, markupStatus)
         }
-        check("按鍵 T：保留給文字，還不作用", !press(MarkupToolChoice.text.keyCode) && app.markupTool == .select)
 
         let index = app.index, count = app.items.count, changes = app.fileChanges.count
         check("沒有選取時 ⌫ 與 Delete 鍵：不攔下來", !press(KeyShortcuts.Key.delete) && !press(KeyShortcuts.Key.forwardDelete) && app.items.count == count && app.fileChanges.count == changes)
@@ -393,7 +391,7 @@ extension SelfTest {
         // 對話框與輸入欄位
         app.beginRename()
         _ = await waitUntil { window?.attachedSheet != nil }
-        check("對話框開著：按鍵不作用", window?.attachedSheet != nil && MarkupToolChoice.available.allSatisfy { !press($0.keyCode) } && app.markupTool == .select)
+        check("對話框開著：按鍵不作用", window?.attachedSheet != nil && MarkupToolChoice.allCases.allSatisfy { !press($0.keyCode) } && app.markupTool == .select)
         app.renameDraft = nil
         _ = await waitUntil { window?.attachedSheet == nil }
         app.editSettings.sizeMode = .longSide
@@ -405,7 +403,7 @@ extension SelfTest {
         _ = await waitUntil { field(window?.contentView) != nil }
         app.selectMarkup(markups.first)
         window?.makeFirstResponder(field(window?.contentView))
-        check("輸入欄位裡：按鍵不作用，⌫ 也不會刪物件", window?.firstResponder is NSText && MarkupToolChoice.available.allSatisfy { !press($0.keyCode) }
+        check("輸入欄位裡：按鍵不作用，⌫ 也不會刪物件", window?.firstResponder is NSText && MarkupToolChoice.allCases.allSatisfy { !press($0.keyCode) }
               && !press(KeyShortcuts.Key.delete) && app.markupTool == .select && markups.count == 1, markupStatus)
         window?.makeFirstResponder(canvas)
         app.editSettings.sizeMode = .original
@@ -420,10 +418,10 @@ extension SelfTest {
             return menu()?.submenu?.items.filter { !$0.isSeparatorItem } ?? []
         }
         press(MarkupToolChoice.pen.keyCode)
-        check("選單：八個工具與「刪除標記」，目前的工具打勾", await waitUntil { tools().map { $0.state == .on } == [false, false, false, false, false, true, false, false, false] },
+        check("選單：九個工具與「刪除標記」，目前的工具打勾", await waitUntil { tools().map { $0.state == .on } == [false, false, false, false, false, true, false, false, false, false] },
               "\(tools().map { "\($0.title) \($0.state.rawValue)" })")
-        check("選單：標題帶有按鍵", zip(tools(), MarkupToolChoice.available).allSatisfy { item, tool in
-            item.title.contains(["select": "V", "arrow": "A", "rectangle": "R", "ellipse": "O", "line": "L", "pen": "P", "highlighter": "H", "mosaic": "M"][tool.rawValue] ?? "?")
+        check("選單：標題帶有按鍵", zip(tools(), MarkupToolChoice.allCases).allSatisfy { item, tool in
+            item.title.contains(["select": "V", "arrow": "A", "rectangle": "R", "ellipse": "O", "line": "L", "pen": "P", "highlighter": "H", "text": "T", "mosaic": "M"][tool.rawValue] ?? "?")
         }, "\(tools().map(\.title))")
         check("選單：沒有選取時「刪除標記」停用", await waitUntil { tools().last?.isEnabled == false })
         press(MarkupToolChoice.select.keyCode)
@@ -439,12 +437,12 @@ extension SelfTest {
         await DebugHarness.settle()
         check("換圖：工具留著", app.markupTool == .line && app.index == index)
         app.setEditPanel(false)
-        check("面板關著：按鍵不作用", MarkupToolChoice.available.allSatisfy { !press($0.keyCode) } && app.markupTool == .select)
-        check("面板關著：子選單的項目全部停用", await waitUntil { tools().count == 9 && tools().allSatisfy { !$0.isEnabled } }, "\(tools().map(\.isEnabled))")
+        check("面板關著：按鍵不作用", MarkupToolChoice.allCases.allSatisfy { !press($0.keyCode) } && app.markupTool == .select)
+        check("面板關著：子選單的項目全部停用", await waitUntil { tools().count == 10 && tools().allSatisfy { !$0.isEnabled } }, "\(tools().map(\.isEnabled))")
         app.setEditPanel(true)
         app.setEditPanel(false)
         app.perform(.toggleGrid)
-        check("網格裡：按鍵與指令不作用", app.isGridVisible && MarkupToolChoice.available.allSatisfy { !press($0.keyCode) } && app.markupTool == .select)
+        check("網格裡：按鍵與指令不作用", app.isGridVisible && MarkupToolChoice.allCases.allSatisfy { !press($0.keyCode) } && app.markupTool == .select)
         app.perform(.toggleGrid)
         await DebugHarness.settle()
         app.setEditPanel(true)
@@ -615,7 +613,7 @@ extension SelfTest {
     }
 
     /// sRGB 的像素，(0, 0) 是左上角。
-    private struct Picture {
+    struct Picture {
         let width: Int, height: Int
         private var bytes: [UInt8]
 
@@ -654,14 +652,14 @@ extension SelfTest {
         }
     }
 
-    private static func snapshot() -> CGImage? {
+    static func snapshot() -> CGImage? {
         guard let bitmap = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return nil }
         canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
         return bitmap.cgImage
     }
 
     /// 畫布上圖片的範圍，一個螢幕像素一個像素。倍率要剛好是 100%。
-    private static func capture() -> Picture? {
+    static func capture() -> Picture? {
         guard let image = snapshot() else { return nil }
         let scale = Double(image.width) / canvas.bounds.width, corner = at(0, 0)
         let area = CGRect(x: (corner.x * scale).rounded(), y: ((canvas.bounds.height - corner.y) * scale).rounded(),
@@ -669,7 +667,7 @@ extension SelfTest {
         return image.cropping(to: area).map(Picture.init)
     }
 
-    private static func colors(_ points: [CGPoint]) -> [[Int]] {
+    static func colors(_ points: [CGPoint]) -> [[Int]] {
         guard let image = snapshot() else { return [] }
         let picture = Picture(image), scale = Double(image.width) / canvas.bounds.width
         return points.map { picture.color(Int($0.x * scale), Int((canvas.bounds.height - $0.y) * scale)) }

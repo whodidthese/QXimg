@@ -82,6 +82,10 @@ edits() {
   take edit-dragging --edit on --crop 600,400,1500,1000 --crop-drag on --open "$photo"
   take edit-markup --edit on --markups on --markup-select 1 --open "$photo"
   take edit-markup-tool --edit on --markups on --markup-tool highlighter --crop 500,300,1500,1000 --open "$photo"
+  take edit-text --edit on --markups on --text-input "Text 文字 👍/第二行" --open "$photo"
+  take edit-text-minimum --edit on --text-input "Text 文字" --open "$photo" --window-size 480x412
+  take edit-discard --edit on --markups on --markup-select 0 --open "$photo" --present discard
+  take edit-discard-minimum --edit on --markups on --open "$photo" --present discard --window-size 480x412
   take edit-rotated --edit on --rotate 1 --open "$S/orientation" --percent 50
   take edit-zoomed --edit on --crop 1400,920,200,160 --zoom 200 --open "$photo" --format png
   take edit-both-panels --edit on --crop-ratio 1:1 --panel workspace --workspace "$inbox" --open "$photo"

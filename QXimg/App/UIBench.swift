@@ -60,6 +60,8 @@ enum UIBench {
             /// 馬賽克：每一次拖曳事件到畫面上是那個範圍（或更新的範圍）的預覽。
             var mosaicDelay: [Double] = []
             var mosaicDelayFull: [Double] = []
+            /// 2400 萬像素加 20 個標記，從 ⌘C 到剪貼簿有內容。
+            var copy: [Double] = []
         }
 
         struct Workspace: Encodable {
@@ -510,6 +512,21 @@ enum UIBench {
             await app.fileTask?.value
         }
         await markup(canvas, mouse, &result)
+
+        // ⌘C 排在最後。拷貝大圖之後約 30 秒，主執行緒常有一次 13 到 20 毫秒的停頓，排在前面會落在 K1 裡（見 measurements.md）。
+        await open(source)
+        await waitForPreload()
+        if let edit = app.edit { app.change(to: ExportBench.sampleMarkups(canvas: edit.canvasSize).reduce(edit) { $0.adding($1) }, from: edit) }
+        await nextIdle()
+        await measureStalls("⌘C 2400 萬像素加 20 個標記") {
+            for _ in 0..<5 {
+                let start = clock.now, count = app.pasteboard.changeCount
+                app.perform(.copyImage)
+                await app.fileTask?.value
+                if app.pasteboard.changeCount != count { result.copy.append(milliseconds(start, clock.now)) }
+            }
+            await nextIdle()
+        }
         report.edit = result
     }
 
@@ -617,6 +634,29 @@ enum UIBench {
             mouse(.leftMouseDown, start)
             await pace(240) { index in mouse(.leftMouseDragged, CGPoint(x: start.x + sin(Double(index) / 30) * 80, y: start.y)) }
             mouse(.leftMouseUp, start)
+        }
+
+        // 打字：已經有 200 個字，再一個一個打 60 個。
+        for (name, content) in [("十行", String(repeating: "標記 markup 文字 200 個。\n", count: 10)), ("一行", String(repeating: "標記 markup 文字 200 個。", count: 11))] {
+            for (percent, zoom) in [("符合視窗", ZoomMode.fit), ("400%", .scale(4))] {
+                app.setZoom(zoom)
+                app.setMarkupTool(.text)
+                await nextIdle()
+                app.beginTextInput(at: CGPoint(x: size.width / 2, y: size.height / 2), scale: 0.001)
+                guard let editor = canvas.textEditor?.textView else { continue }
+                editor.insertText(String(content.prefix(200)), replacementRange: editor.selectedRange())
+                await nextIdle()
+                await measureStalls("打字 200 個字（\(name)，\(percent)）") {
+                    for index in 0..<60 {
+                        editor.insertText(index % 2 == 0 ? "字" : "a", replacementRange: editor.selectedRange())
+                        try? await clock.sleep(for: .milliseconds(25))
+                    }
+                    await nextIdle()
+                }
+                app.endTextInput()
+                app.undoChange()
+                await nextIdle()
+            }
         }
     }
 

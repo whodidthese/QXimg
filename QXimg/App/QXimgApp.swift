@@ -54,13 +54,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// 進行中的檔案工作做完、歷史寫好才結束，不會留下複製到一半的檔案。
+    /// 有還沒輸出的標記時先問。進行中的檔案工作做完、歷史寫好才結束，不會留下複製到一半的檔案。
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task {
-            await AppState.shared.fileTask?.value
-            await AppState.shared.history.flush()
-            AppRestart.appWillQuit()
-            sender.reply(toApplicationShouldTerminate: true)
+        let app = AppState.shared
+        app.confirmLeaving {
+            Task {
+                await app.fileTask?.value
+                await app.history.flush()
+                AppRestart.appWillQuit()
+                app.replyToQuit(true)
+            }
+        } otherwise: {
+            app.replyToQuit(false)
         }
         return .terminateLater
     }
@@ -212,7 +217,7 @@ private struct MarkupMenu: View {
 
     var body: some View {
         Menu("Markup") {
-            ForEach(MarkupToolChoice.available, id: \.self) { tool in
+            ForEach(MarkupToolChoice.allCases, id: \.self) { tool in
                 Toggle(tool.titleWithKey, isOn: Binding(get: { app.markupTool == tool }, set: { _ in app.perform(.setMarkupTool(tool)) }))
             }
 

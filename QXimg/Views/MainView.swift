@@ -308,7 +308,11 @@ private struct ToastView: View {
                 .truncationMode(.middle)
                 .fixedSize(horizontal: false, vertical: true)
             if toast.offersUndo {
-                Button("Undo") { app.perform(.undo) }
+                Button("Undo") {
+                    // 正在輸入文字時，還原的也是訊息說的那件事。剛打的字算新的一步時，這則訊息已經過時。
+                    app.endTextInput()
+                    if app.toasts.contains(toast) { app.perform(.undo) }
+                }
                     .buttonStyle(.link)
                     .fixedSize()
             }

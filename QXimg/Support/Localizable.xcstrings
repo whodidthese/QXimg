@@ -656,7 +656,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Rename dialog: button.",
+      "comment" : "Button in dialogs: leaves everything as it is.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1159,6 +1159,36 @@
         }
       }
     },
+    "Copied the edited image" : {
+      "comment" : "Message after copying an image that was rotated, cropped or marked up in the edit panel.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied the edited image"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集した画像をコピーしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷贝编辑后的图像"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷貝編輯後的圖片"
+          }
+        }
+      }
+    },
     "Copied the file, but not the picture" : {
       "comment" : "Message after Copy Image when the image can't be decoded: the clipboard has the file, but no picture data.",
       "extractionState" : "manual",
@@ -1365,6 +1395,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法把「%@」加入工作空間。"
+          }
+        }
+      }
+    },
+    "Couldn’t copy the edited image." : {
+      "comment" : "Message when copying an edited image failed. The reason follows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t copy the edited image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集した画像をコピーできませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法拷贝编辑后的图像。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法拷貝編輯後的圖片。"
           }
         }
       }
@@ -1785,6 +1845,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剪下"
+          }
+        }
+      }
+    },
+    "Discard" : {
+      "comment" : "Question shown before leaving an image: button that throws away the markup and continues.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "破棄"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放棄"
+          }
+        }
+      }
+    },
+    "Discard the markup on this image?" : {
+      "comment" : "Title of the question shown before leaving an image whose markup (arrows, text and so on) hasn’t been exported.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the markup on this image?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この画像のマークアップを破棄しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要放弃这张图的标记吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要放棄這張圖的標記嗎？"
           }
         }
       }
@@ -3045,6 +3165,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "長邊"
+          }
+        }
+      }
+    },
+    "Markup Text" : {
+      "comment" : "Accessibility label of the text box on the image where the user types text for the markup.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markup Text"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップのテキスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標記文字"
           }
         }
       }
@@ -5541,6 +5691,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "圖片在打開之後被更動過。"
+          }
+        }
+      }
+    },
+    "The markup hasn’t been exported or copied. You can’t get it back after discarding it." : {
+      "comment" : "Explanation in the question shown before leaving an image whose markup hasn’t been exported.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The markup hasn’t been exported or copied. You can’t get it back after discarding it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップはまだ書き出しもコピーもされていません。破棄すると元に戻せません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标记还没有导出或拷贝，放弃之后无法恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標記還沒有匯出或拷貝，放棄之後無法復原。"
           }
         }
       }

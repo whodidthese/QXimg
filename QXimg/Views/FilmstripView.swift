@@ -151,6 +151,8 @@ private final class FilmstripCollectionView: NSCollectionView {
     override func mouseDown(with event: NSEvent) {
         pressed = index(at: event).map { ($0, event.locationInWindow) }
         if let pressed { app?.show(at: pressed.index) }
+        // 還在問要不要放棄標記。
+        if pressed?.index != app?.index { pressed = nil }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -165,7 +167,7 @@ private final class FilmstripCollectionView: NSCollectionView {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let app, let index = index(at: event) else { return nil }
         app.show(at: index)
-        return FileMenu.make(app)
+        return app.index == index ? FileMenu.make(app) : nil
     }
 }
 

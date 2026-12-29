@@ -17,7 +17,7 @@ struct CanvasRepresentable: NSViewRepresentable {
     func updateNSView(_ view: ImageCanvasView, context: Context) { view.isBlack = isFullScreen }
 }
 
-/// 由下而上：背景色、棋盤格、`NSScrollView`（裡面是圖片與標記）、裁切框、選取的標記的外框。倍率與位置的計算都在 `CanvasGeometry`。
+/// 由下而上：背景色、棋盤格、`NSScrollView`（裡面是圖片與標記）、裁切框、選取的標記的外框、文字輸入框。倍率與位置的計算都在 `CanvasGeometry`。
 final class ImageCanvasView: NSView, ImageCanvas {
     private let app: AppState
     private let checkerboard = CheckerboardView()
@@ -26,6 +26,8 @@ final class ImageCanvasView: NSView, ImageCanvas {
     private let document = ImageDocumentView()
     private let cropOverlay = CropOverlayView()
     private let selectionOverlay = MarkupSelectionView()
+    /// 正在輸入文字時才有。
+    private(set) var textEditor: MarkupTextEditor?
 
     /// 原圖的尺寸，還沒旋轉。
     private var pixelSize: PixelSize?
@@ -52,6 +54,8 @@ final class ImageCanvasView: NSView, ImageCanvas {
     private var markupLocation: CGPoint?
     /// 按在空白處的位置。沒有拖動就放開時取消選取。
     private var blankClick: CGPoint?
+    /// 這一串連續點擊的第一下是用來結束輸入的，後面的也不作用。
+    private var ignoresClicks = false
     /// 圖層的影像換過幾次，馬賽克的預覽才知道要不要重算。
     private var contentsNumber = 0
 
@@ -66,6 +70,8 @@ final class ImageCanvasView: NSView, ImageCanvas {
         self.app = app
         super.init(frame: .zero)
         wantsLayer = true
+        // 文字輸入框是子 view，可以比畫布大。不裁切的話，超出的部分會畫到旁邊的面板上。
+        clipsToBounds = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
 
         scrollView.contentView = clipView
@@ -259,8 +265,10 @@ final class ImageCanvasView: NSView, ImageCanvas {
         guard let geometry else { return }
         center = geometry.center(ofOrigin: clipView.bounds.origin, at: scale)
         updateCropOverlay()
+        let imageRect = geometry.imageRect(origin: clipView.bounds.origin, at: scale)
+        textEditor?.place(in: imageRect)
         guard !checkerboard.isHidden else { return }
-        checkerboard.imageRect = geometry.imageRect(origin: clipView.bounds.origin, at: scale)
+        checkerboard.imageRect = imageRect
         checkerboard.frame = checkerboard.imageRect.intersection(bounds)
     }
 
@@ -369,15 +377,25 @@ final class ImageCanvasView: NSView, ImageCanvas {
     override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
         stopMotion()
         blankClick = nil
+        // 在輸入框以外點一下只結束輸入。
+        ignoresClicks = textEditor != nil || ignoresClicks && event.clickCount > 1
+        app.endTextInput()
+        window?.makeFirstResponder(self)
+        guard !ignoresClicks else { return }
         let location = convert(event.locationInWindow, from: nil)
         // 畫圖的工具：拖曳一律是畫。連續快速地畫兩筆時點擊數是 2，不可以當成點兩下。
         if edit != nil, app.markupTool != .select {
-            if let point = pixel(at: location), app.beginDrawing(at: point) { markupLocation = location }
+            guard let point = pixel(at: location) else { return }
+            if app.markupTool == .text {
+                if let geometry { app.beginTextInput(at: point, scale: geometry.pointsPerPixel(at: scale)) }
+            } else if app.beginDrawing(at: point) { markupLocation = location }
             return
         }
+        // 點兩下文字是改內容。
+        if event.clickCount == 2, let target = markupTarget(at: location), target.handle == nil, target.markup.tool == .text,
+           app.beginTextInput(editing: target.markup, at: pixel(at: location)) { return }
         if beginMarkupDrag(at: location) { return }
         if event.clickCount == 2 {
             toggleZoom(at: location)
@@ -497,7 +515,9 @@ final class ImageCanvasView: NSView, ImageCanvas {
 
     /// 標記的圖層跟上目前的編輯內容與正在拖的那一個。
     private func updateMarkups() {
-        let markups = edit?.markups ?? [], live = app.markupDrag?.markup
+        // 正在改的文字由輸入框顯示。
+        let editing = app.markupInput?.original?.id
+        let markups = (edit?.markups ?? []).filter { $0.id != editing }, live = app.markupDrag?.markup
         let source = markups.isEmpty && live == nil ? nil : edit.flatMap { edit in
             contents.map { MarkupRenderer.Source(image: $0, imageSize: edit.imageSize, rotation: edit.rotation, number: contentsNumber) }
         }
@@ -513,7 +533,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
 
     /// 選取的標記目前的外框與控制點。沒有選取時是 `nil`。
     private var selectionGeometry: MarkupSelectionGeometry? {
-        guard let id = app.markupSelection?.id, let edit, let geometry else { return nil }
+        guard app.markupInput == nil, let id = app.markupSelection?.id, let edit, let geometry else { return nil }
         let live = app.markupDrag?.markup
         guard let markup = live?.id == id ? live : edit.markup(id) else { return nil }
         return MarkupSelectionGeometry(markup, canvas: edit.canvasSize, imageRect: geometry.imageRect(origin: clipView.bounds.origin, at: scale),
@@ -550,6 +570,41 @@ final class ImageCanvasView: NSView, ImageCanvas {
 
     override func flagsChanged(with event: NSEvent) {
         if app.markupDrag != nil { dragMarkup(shift: event.modifierFlags.contains(.shift)) } else { super.flagsChanged(with: event) }
+    }
+
+    // MARK: - 文字輸入框
+
+    func beginText(_ input: MarkupTextInput, at point: CGPoint?) {
+        guard let edit, let geometry else { return }
+        let editor = MarkupTextEditor(input, canvas: edit.canvasSize, scrollView: scrollView) { [app] in app.pasteboard }
+        editor.textView.onFinish = { [app] in app.endTextInput() }
+        // 正在換焦點的當下不能拿掉輸入框，等這一輪做完。
+        editor.textView.onResign = { [weak self, weak editor] in
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated {
+                    guard let self, let editor, editor === self.textEditor, self.window?.firstResponder !== editor.textView else { return }
+                    self.app.endTextInput()
+                }
+            }
+        }
+        textEditor = editor
+        addSubview(editor)
+        editor.place(in: geometry.imageRect(origin: clipView.bounds.origin, at: scale))
+        editor.focus()
+        editor.setCaret(at: point)
+    }
+
+    func setTextStyle(_ style: MarkupStyle) { textEditor?.setStyle(style) }
+
+    func endText() -> String? {
+        guard let editor = textEditor else { return nil }
+        textEditor = nil
+        // 選字中的字留在內容裡，輸入法的視窗要關掉。
+        let content = editor.content
+        if editor.textView.hasMarkedText() { editor.textView.inputContext?.discardMarkedText() }
+        if window?.firstResponder === editor.textView { window?.makeFirstResponder(self) }
+        editor.removeFromSuperview()
+        return content
     }
 
     // MARK: - 裁切
@@ -610,7 +665,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
     private func updateCursor() {
         let cursor: NSCursor? = if let markupDrag = app.markupDrag { MarkupCursor.cursor(for: markupDrag) }
             else if let cropDrag { CropCursor.cursor(for: cropDrag.drag, isDragging: true) }
-            else if edit != nil, app.markupTool != .select { MarkupCursor.crosshair }
+            else if edit != nil, app.markupTool != .select { app.markupTool == .text ? MarkupCursor.text : MarkupCursor.crosshair }
             else if let target = hoverLocation.flatMap(markupTarget(at:)) { MarkupCursor.cursor(for: target.markup, target.handle) }
             else if let drag = hoverLocation.flatMap(cropDrag(at:)) { CropCursor.cursor(for: drag, isDragging: false) }
             else { overflows ? .openHand : nil }
@@ -618,7 +673,9 @@ final class ImageCanvasView: NSView, ImageCanvas {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        app.current == nil ? nil : FileMenu.make(app)
+        // 選單的項目作用在圖片上，不是輸入框裡的字。
+        app.endTextInput()
+        return app.current == nil ? nil : FileMenu.make(app)
     }
 }
 
@@ -766,6 +823,7 @@ enum CropCursor {
 @MainActor
 enum MarkupCursor {
     static let crosshair = NSCursor.crosshair
+    static let text = NSCursor.iBeam
 
     static func cursor(for drag: MarkupDrag) -> NSCursor {
         switch drag.kind {

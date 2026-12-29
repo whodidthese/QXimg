@@ -36,14 +36,6 @@ extension SelfTest {
 
     private static func listing(_ folder: URL) -> [String] { ((try? manager.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
 
-    /// 樣本的複本，檔名帶有 `id`。
-    private static func makeFolder(_ work: URL, _ name: String, _ files: [(URL, String)] = []) -> URL {
-        let folder = work.appendingPathComponent(name, isDirectory: true)
-        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (source, name) in files { try? manager.copyItem(at: source, to: folder.appendingPathComponent(name)) }
-        return folder
-    }
-
     private static func views<T: NSView>(_ type: T.Type, in view: NSView?) -> [T] {
         guard let view else { return [] }
         return (view as? T).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }

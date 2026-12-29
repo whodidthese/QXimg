@@ -25,7 +25,7 @@ import ImageIO
 /// - `--filmstrip on|off`、`--zoom <百分比>`、`--frame <第幾格>`（暫停在這一格）
 /// - `--then-open <路徑>`：再開一次檔（用來拍不支援的檔案的訊息）
 /// - `--trash on`：把目前這張丟進垃圾桶，拍完放回原位
-/// - `--present info|rename`；`--rename-to <名稱>`：在改名輸入框填入名稱並送出
+/// - `--present info|rename|discard`（`discard` 是離開前詢問要不要放棄標記）；`--rename-to <名稱>`：在改名輸入框填入名稱並送出
 /// - `--workspace <資料夾>`：選這個資料夾當工作空間（在開檔之前；不必存在）
 /// - `--panel workspace|folders|history`：打開側邊面板的這個分頁
 /// - `--add on`：把目前這張（網格裡是選取的）加入工作空間
@@ -33,7 +33,8 @@ import ImageIO
 /// - `--edit on`：打開編輯面板。接著依序套用：
 ///   `--rotate <順時針轉幾次，可以是負的>`、`--crop-ratio free|original|1:1|3:4|4:3|9:16|16:9`、
 ///   `--crop <x>,<y>,<寬>,<高>`（像素，只用在自由比例）、`--crop-drag on`（停在正在拖曳的樣子）、
-///   `--markups on`（每種標記各一個，見 `MarkupSamples`）、`--markup-tool <工具>`、`--markup-select <從 0 起算第幾個>`
+///   `--markups on`（每種標記各一個，見 `MarkupSamples`）、`--markup-tool <工具>`、`--markup-select <從 0 起算第幾個>`、
+///   `--text-input <文字>`（停在正在輸入文字的樣子，`/` 是換行）
 /// - `--long-side <像素>`、`--percent <1 到 100>`、`--format jpeg|png|heic|avif|tiff`、`--quality <1 到 100>`：輸出設定
 /// - `--export on`：匯出目前這張。會真的寫進 `--workspace` 的資料夾或原圖旁
 /// - `--settings on|restart`：打開設定視窗，截圖改拍它；`restart` 是改了語言、出現「重新啟動」說明的樣子
@@ -83,11 +84,12 @@ enum DebugHarness {
         app.pasteboard = NSPasteboard(name: .init("com.hotsteed.qximg.debug.\(getpid())"))
         app.bringToFront = { _ in }
         app.showInFinder = { _ in }
-        app.runOpenPanel = { _ in .cancel }
+        app.runOpenPanel = { _ in nil }
         app.chooseFolder = { _ in nil }
         app.runSavePanel = { _, _, done in done(nil) }
         app.startDrag = { _, _, _, _ in }
         app.relaunch = { _ in }
+        app.askToDiscard = { _, answer in answer(true) }
     }
 
     static func runIfRequested() {
@@ -134,6 +136,7 @@ enum DebugHarness {
             AppState.shared.pasteboard.releaseGlobally()
             // 有對話框時系統不讓 App 結束。
             AppState.shared.renameDraft = nil
+            if snapshot != nil, let window = AppState.shared.windowController.window, let sheet = window.attachedSheet { window.endSheet(sheet) }
             while AppState.shared.windowController.window?.attachedSheet != nil { try? await Task.sleep(for: .milliseconds(20)) }
             if selfTest != nil {
                 // 自我測試的結束方式是關閉主視窗，這時設定視窗還開著。
@@ -256,6 +259,10 @@ enum DebugHarness {
                 (app.windowController.window?.attachedSheet?.firstResponder as? NSText)?.insertText(name)
                 app.submitRename()
             }
+        case "discard":
+            // 真正的對話框，不是替身。
+            if let window = app.windowController.window { DiscardAlert.ask(on: window) { _ in } }
+            try? await Task.sleep(for: .milliseconds(500))
         default: break
         }
     }
@@ -284,6 +291,12 @@ enum DebugHarness {
         if let tool = value("--markup-tool").flatMap(MarkupToolChoice.init) { app.setMarkupTool(tool) }
         if let index = value("--markup-select").flatMap(Int.init), let markups = app.edit?.markups, markups.indices.contains(index) {
             app.selectMarkup(markups[index])
+        }
+        if let text = value("--text-input"), let size = app.edit?.canvasSize {
+            app.setMarkupTool(.text)
+            app.beginTextInput(at: CGPoint(x: Double(size.width) * 0.36, y: Double(size.height) * 0.72), scale: 1)
+            let editor = UIBench.findCanvas()?.textEditor?.textView
+            editor?.insertText(text.replacing("/", with: "\n"), replacementRange: editor?.selectedRange() ?? NSRange())
         }
         if value("--crop-drag") != nil, let view = UIBench.findCanvas(), let frame = view.cropGeometry?.frame, let window = view.window,
            let event = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil),
@@ -536,7 +549,7 @@ enum ExportBench {
     }
 
     /// 20 個標記：每一種工具都有，其中 2 個馬賽克、2 筆各 2000 個點的手繪。
-    private static func sampleMarkups(canvas: PixelSize) -> [Markup] {
+    static func sampleMarkups(canvas: PixelSize) -> [Markup] {
         let width = Double(canvas.width), height = Double(canvas.height)
         func point(_ x: Double, _ y: Double) -> MarkupPoint { MarkupPoint(x: x * width, y: y * height) }
         func rect(_ x: Double, _ y: Double) -> MarkupRect { MarkupRect(point(x, y), point(x + 0.2, y + 0.2)) }

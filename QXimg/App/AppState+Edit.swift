@@ -29,6 +29,8 @@ private struct ExportRequest {
     /// 面板開著，但這張圖還沒顯示出來：等知道尺寸之後，依這個比例放框。
     let ratio: CropRatio?
     let source: ExportSource?
+    /// 按下時的 `editNumber`。
+    let number: Int
 
     func plan(_ source: ExportSource) -> ExportPlan {
         ExportPlan(source: source, edit: edit ?? ratio.map { EditState(imageSize: source.pixelSize, ratio: $0) }, settings: settings)
@@ -50,7 +52,14 @@ private extension EditState {
 extension AppState {
     // MARK: - 編輯面板
 
+    /// 關掉會丟掉標記，還沒輸出過時先問。
     func setEditPanel(_ visible: Bool) {
+        guard visible != isEditPanelVisible else { return }
+        confirmLeaving(if: !visible) { self.switchEditPanel(visible) }
+    }
+
+    /// 不詢問。
+    func switchEditPanel(_ visible: Bool) {
         guard visible != isEditPanelVisible else { return }
         if visible { leaveGrid() }
         isEditPanelVisible = visible
@@ -64,6 +73,9 @@ extension AppState {
 
     /// 換了一張圖、開關面板，或沒有圖片可以顯示：丟掉之前的編輯，從頭開始。呼叫的人負責通知畫布。
     func startEditing() {
+        discardTextInput()
+        editNumber += 1
+        savedMarkups = nil
         cropDragStart = nil
         markupDrag = nil
         for step in editSteps { undoManager.removeAllActions(withTarget: step) }
@@ -151,6 +163,7 @@ extension AppState {
     func rotate(_ turns: Int) {
         guard current != nil, failure == nil, !isDraggingEdit else { return }
         setEditPanel(true)
+        endTextInput()
         guard let edit = editable else {
             pendingTurns += turns
             return
@@ -159,11 +172,13 @@ extension AppState {
     }
 
     func setCropRatio(_ ratio: CropRatio) {
+        endTextInput()
         guard let edit = editable, !isDraggingEdit else { return }
         change(to: edit.with(ratio: ratio), from: edit)
     }
 
     func resetCrop() {
+        endTextInput()
         guard let edit = editable, !isDraggingEdit else { return }
         change(to: edit.reset(), from: edit)
     }
@@ -221,6 +236,7 @@ extension AppState {
 
     private func makeExportRequest() -> ExportRequest? {
         guard let item = current, !isGridVisible else { return nil }
+        endTextInput()
         // 數值欄位裡還沒按 Return 的內容也算數。
         if let window = windowController.window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
         // 正在切換時，畫面上還是上一張。
@@ -228,7 +244,7 @@ extension AppState {
         let frame = isShown ? animation?.frame : nil
         let known = exportInput.flatMap { $0.item == item && $0.frame == frame ? $0.source : nil }
         return ExportRequest(item: item, frame: frame, settings: editSettings.exportSettings, edit: isShown ? edit : nil,
-                             ratio: isEditPanelVisible ? cropRatio : nil, source: known)
+                             ratio: isEditPanelVisible ? cropRatio : nil, source: known, number: editNumber)
     }
 
     /// 有工作空間就存在那裡，否則存在原圖旁。
@@ -304,6 +320,7 @@ extension AppState {
                     try await ImageExporter.write(plan, from: path, frame: frame, to: $0)
                 }
                 register(FileChange(.export(result, trashed: nil)))
+                noteSaved(request.edit?.markups, number: request.number)
                 show([Toast(message: String(localized: "Exported: \(result.lastPathComponent)"), offersUndo: true)])
             } catch {
                 reportExport(error, name: request.item.name)
@@ -311,8 +328,8 @@ extension AppState {
         }
     }
 
-    private func reportExport(_ error: any Error, name: String) {
-        let message = String(localized: "Couldn’t export “\(name)”.")
+    private func reportExport(_ error: any Error, name: String, message: String? = nil) {
+        let message = message ?? String(localized: "Couldn’t export “\(name)”.")
         let reason = switch error {
         case let error as ExportError: error.message
         case FileOperationError.sourceChanged: String(localized: "The image was changed after it was opened.")
@@ -320,6 +337,37 @@ extension AppState {
         default: (error as? FileOperationError ?? .system(EIO)).message(name: name)
         }
         show([Toast(message: message.followed(by: reason), isError: true)])
+    }
+
+    // MARK: - 拷貝編輯後的圖片
+
+    /// ⌘C 要拷貝的是編輯後的結果，不是原檔。
+    var copiesEdited: Bool { !isGridVisible && editable?.hasEdits == true }
+
+    /// 剪貼簿只放 PNG，內容和匯出成 PNG 相同。編碼好之前剪貼簿不動。
+    ///
+    /// 和匯出排在同一個佇列：一次只處理一張大圖，結束 App 時也會等它。換圖不影響它，要拷貝的內容在按下時就決定了。
+    func copyEditedImage() {
+        guard let request = makeExportRequest() else { return }
+        copyNumber += 1
+        let number = copyNumber, board = pasteboard, count = board.changeCount
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Copying an image")
+        /// 等待期間又按了一次，或使用者拷貝了別的東西，就不可以蓋掉。
+        func isLatest() -> Bool { number == copyNumber && board.changeCount == count }
+        enqueue { [self] in
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            guard isLatest() else { return }
+            do {
+                let data = try await ImageExporter.pngData(try await request.loadPlan(), from: request.item.path, frame: request.frame)
+                guard isLatest() else { return }
+                board.clearContents()
+                board.setData(data, forType: .png)
+                noteSaved(request.edit?.markups, number: request.number)
+                show([Toast(message: String(localized: "Copied the edited image"))])
+            } catch {
+                reportExport(error, name: request.item.name, message: String(localized: "Couldn’t copy the edited image."))
+            }
+        }
     }
 }
 

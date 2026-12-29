@@ -16,6 +16,7 @@ final class WindowController {
     /// 為了側邊面板加寬了多少。`nil` 是沒有加寬：面板關著，或在全螢幕裡打開的。
     var growth: SidePanelGeometry.Growth? { expansion.growths[.side] }
     private var observers: [any NSObjectProtocol] = []
+    private var delegate: WindowDelegate?
     /// 視窗關閉時呼叫。
     var onClose: () -> Void = {}
 
@@ -36,6 +37,11 @@ final class WindowController {
     }
 
     private func observe(_ window: NSWindow) {
+        // SwiftUI 的視窗有自己的 delegate，夾在它前面才攔得到關閉。
+        if delegate == nil || window.delegate !== delegate {
+            delegate = WindowDelegate(window.delegate)
+            window.delegate = delegate
+        }
         let center = NotificationCenter.default
         observers.forEach(center.removeObserver)
         // 不只聽手動拖拉：按綠色按鈕、點兩下標題列、視窗並排也會改變大小，那些不會有「拖拉結束」的通知。
@@ -124,6 +130,22 @@ final class WindowController {
         }
         return isReachable ? stored : nil
     }
+}
+
+/// 關閉視窗之前先看有沒有還沒輸出的標記，其他的事都轉給原本的 delegate。
+///
+/// 轉送用的兩個方法不屬於主執行緒，所以整個型別不隔離，只有 delegate 的部分在主執行緒。
+nonisolated final class WindowDelegate: NSObject, @MainActor NSWindowDelegate {
+    private let original: NSObject?
+
+    @MainActor init(_ original: (any NSWindowDelegate)?) { self.original = original as? NSObject }
+
+    @MainActor func windowShouldClose(_ sender: NSWindow) -> Bool {
+        AppState.shared.shouldCloseWindow() && (original as? any NSWindowDelegate)?.windowShouldClose?(sender) ?? true
+    }
+
+    override func responds(to selector: Selector!) -> Bool { super.responds(to: selector) || original?.responds(to: selector) == true }
+    override func forwardingTarget(for selector: Selector!) -> Any? { original }
 }
 
 /// 取得 SwiftUI 內容所在的 `NSWindow`。

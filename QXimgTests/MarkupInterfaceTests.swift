@@ -10,11 +10,7 @@ final class MarkupInterfaceTests: XCTestCase {
         XCTAssertEqual(MarkupToolChoice.allCases.map(\.keyCode), [9, 0, 15, 31, 37, 35, 4, 17, 46])
         XCTAssertNil(MarkupToolChoice.select.tool)
         XCTAssertEqual(MarkupToolChoice.allCases.compactMap(\.tool).map(\.rawValue).sorted(), MarkupTool.allCases.map(\.rawValue).sorted())
-        // 文字還不能輸入：按 T 沒有作用。
-        XCTAssertEqual(MarkupToolChoice.available, MarkupToolChoice.allCases.filter { $0 != .text })
-        for tool in MarkupToolChoice.allCases {
-            XCTAssertEqual(MarkupToolChoice.pressed(tool.keyCode), tool == .text ? nil : tool)
-        }
+        for tool in MarkupToolChoice.allCases { XCTAssertEqual(MarkupToolChoice.pressed(tool.keyCode), tool) }
         XCTAssertNil(MarkupToolChoice.pressed(5), "G 是網格")
     }
 

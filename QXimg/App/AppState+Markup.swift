@@ -60,7 +60,8 @@ extension AppState {
 
     /// 選一個工具。畫圖的工具不能同時有選取的物件。
     func setMarkupTool(_ tool: MarkupToolChoice) {
-        guard edit != nil, !isDraggingEdit, MarkupToolChoice.available.contains(tool), tool != markupTool else { return }
+        guard edit != nil, !isDraggingEdit, tool != markupTool else { return }
+        endTextInput()
         markupTool = tool
         if tool != .select { markupSelection = nil }
         canvas?.markupChanged()
@@ -81,6 +82,7 @@ extension AppState {
     }
 
     func deleteMarkup() {
+        endTextInput()
         guard let edit = editable, let id = markupSelection?.id, !isDraggingEdit else { return }
         change(to: edit.removing(id), from: edit)
     }
@@ -94,24 +96,32 @@ extension AppState {
 
     // MARK: 樣式
 
-    /// 樣式屬於哪一種物件：選取的那一個，沒有選取時是目前的工具。
-    private var styledTool: MarkupTool? { markupSelection?.tool ?? markupTool.tool }
+    /// 樣式屬於哪一種物件：正在輸入的文字、選取的那一個，都沒有時是目前的工具。
+    private var styledTool: MarkupTool? { markupInput != nil ? .text : markupSelection?.tool ?? markupTool.tool }
     /// 馬賽克沒有樣式。
     var hasMarkupStyle: Bool { styledTool != .mosaic }
     /// 面板顯示的顏色與大小。
-    var markupStyle: MarkupStyle { markupSelection?.style ?? markupSettings.style(for: styledTool) }
+    var markupStyle: MarkupStyle { markupInput?.style ?? markupSelection?.style ?? markupSettings.style(for: styledTool) }
 
-    /// 改選取的物件，也成為之後新物件的樣式。
+    /// 改選取的物件或輸入框裡的字，也成為之後新物件的樣式。
     func setMarkupColor(_ color: MarkupColor) {
         guard hasMarkupStyle, !isDraggingEdit else { return }
-        restyle { $0.with(color: color) }
+        if markupInput != nil { restyleInput { $0.color = color } } else { restyle { $0.with(color: color) } }
         markupSettings.setColor(color, for: styledTool)
     }
 
     func setMarkupSize(_ size: MarkupSize) {
         guard hasMarkupStyle, !isDraggingEdit, let canvas = edit?.canvasSize else { return }
-        restyle { $0.with(size: size, in: canvas) }
+        if markupInput != nil { restyleInput { $0.size = size } } else { restyle { $0.with(size: size, in: canvas) } }
         markupSettings.size = size
+    }
+
+    /// 結束輸入時才記進編輯內容。
+    private func restyleInput(_ change: (inout MarkupStyle) -> Void) {
+        guard var input = markupInput else { return }
+        change(&input.style)
+        markupInput = input
+        canvas?.setTextStyle(input.style)
     }
 
     private func restyle(_ transform: (Markup) -> Markup) {

@@ -16,11 +16,9 @@ enum AppCommand: Equatable {
     case setMarkupTool(MarkupToolChoice), deleteMarkup, setMarkupColor(MarkupColor), setMarkupSize(MarkupSize)
     case export, saveAs
 
-    /// 正在編輯文字時，這個指令要交給文字欄位的動作。
+    /// 正在編輯文字時，這個指令要交給文字欄位的動作。復原與重做用欄位自己的 `undoManager`，見 `perform(_:)`。
     @MainActor var textAction: Selector? {
         switch self {
-        case .undo: Selector(("undo:"))
-        case .redo: Selector(("redo:"))
         case .cut: #selector(NSText.cut(_:))
         case .copyImage: #selector(NSText.copy(_:))
         case .paste: #selector(NSText.paste(_:))
@@ -33,9 +31,17 @@ enum AppCommand: Equatable {
 
 extension AppState {
     func perform(_ command: AppCommand) {
-        if let editor = activeTextEditor, let action = command.textAction {
-            NSApp.sendAction(action, to: editor, from: nil)
-            return
+        if let editor = activeTextEditor {
+            switch command {
+            // 標記的輸入框要把還原的字換成現在的樣式。
+            case .undo: return (editor as? MarkupTextView)?.undoTyping() ?? editor.undoManager?.undo() ?? ()
+            case .redo: return (editor as? MarkupTextView)?.redoTyping() ?? editor.undoManager?.redo() ?? ()
+            default: break
+            }
+            if let action = command.textAction {
+                NSApp.sendAction(action, to: editor, from: nil)
+                return
+            }
         }
         if isSettingsFront, command.changesFiles { return }
         // 有對話框時，底下的圖片不受快捷鍵影響。
@@ -62,7 +68,8 @@ extension AppState {
         case .rename: beginRename()
         case .moveToTrash: moveToTrash()
         case .revealInFinder: revealCurrentInFinder()
-        case .copyImage: copyImage()
+        // 編輯後的圖片要重新編碼，按住不放不重複做。
+        case .copyImage: if !isKeyRepeat || !copiesEdited { copyImage() }
         case .copyPath: copyPath()
         case .undo: undoChange()
         case .redo: redoChange()

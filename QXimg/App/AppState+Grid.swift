@@ -24,8 +24,13 @@ extension AppState {
 
     func enterGrid() {
         guard !isGridVisible, !items.isEmpty else { return }
+        confirmLeaving { self.switchToGrid() }
+    }
+
+    private func switchToGrid() {
+        guard !isGridVisible, !items.isEmpty else { return }
         setInfoVisible(false)
-        setEditPanel(false)
+        switchEditPanel(false)
         pauseAnimationForGrid()
         setGridSelection(index.map { [$0] } ?? [], anchor: index, lead: index)
         isGridVisible = true
@@ -40,7 +45,7 @@ extension AppState {
         isGridVisible = false
         if gridPausedAnimation, let animation, !animation.isPlaying { animation.toggle() }
         gridPausedAnimation = false
-        if let target { show(at: target) }
+        if let target, items.indices.contains(target) { move(to: target) }
         updateInWorkspace()
     }
 

@@ -71,7 +71,7 @@ try await FileOperations.restore(trashed)                 // ⇧⌘Z
 另存：`NewFile.create(named: plan.format.fileName(from: 使用者填的名稱), in: 選的資料夾)`，撞名時回傳的檔名會有編號。
 
 - 預告與輸出用同一個 `ExportPlan`，寬高與格式一定相同。使用者按下匯出的那一刻建立 `plan`，之後的換圖與調整就不影響它。
-- `ImageExporter.pngData(plan, from: path, frame: frame)` 不寫檔，回傳 PNG 的 `Data`（給剪貼簿用）。和 `write` 走同一條路，不管 `plan.format` 是什麼。
+- `ImageExporter.pngData(plan, from: path, frame: frame)` 不寫檔，回傳 PNG 的 `Data`（⌘C 拷貝編輯後的圖片用）。和 `write` 走同一條路，不管 `plan.format` 是什麼。
 - `ImageExporter.write` 在背景執行，取消呼叫它的 `Task` 會在下一個步驟之間停下（解碼、編碼本身不能中斷）。`url` 必須還沒有檔案；失敗與取消不留檔案。
 - 錯誤有三類：`ExportError`（原檔與格式的問題）、`FileOperationError`（寫入的問題）、`CancellationError`。
 - `FileOperationError.sourceChanged` 是原檔在顯示之後被換成另一種尺寸，裁切框已經對不上。
@@ -126,7 +126,7 @@ settings.exportSettings                                             // 交給 Ex
 ### 編輯狀態
 
 - `AppState.edit` 屬於 `displayed` 那一張，面板關著或沒有圖片時是 `nil`。`cropRatio` 是執行期間記住的比例，跟著 `edit.ratio` 走。
-- `startEditing()` 丟掉舊的、從頭開始。`present`、`presentFailure`、`showNothing` 與面板開關都經過它。例外：同一個檔案被外部改寫而且尺寸相同時，編輯留著。改名也留著。
+- `startEditing()` 丟掉舊的、從頭開始。`present`、`presentFailure`、`showNothing` 與面板開關都經過它。例外：同一個檔案被外部改寫而且尺寸相同時，編輯留著。改名也留著。標記還沒輸出時，會離開這張圖的操作先經過 `confirmLeaving`（見 [標記的程式介面](markup.md)）。
 - 切換途中畫面上還是舊圖（`displayed.item != current`），這時裁切不作用；旋轉記在 `pendingTurns`，新圖出現後才轉。網格裡按旋轉也走這條路。
 - `exportInput` 是背景讀好的 `ExportSource`，附上屬於哪一張的哪一格；`exportPreview` 是面板顯示的 `ExportPlan`。
 - 打開面板、或面板開著時換到動畫圖，用 `AnimationPlayer.pause()`：它會繼續把檔案打開，才知道有幾格、可以換格。關閉面板不會自動繼續播放。
@@ -152,6 +152,7 @@ settings.exportSettings                                             // 交給 Ex
 - `makeExportRequest()` 在按下的那一刻記住圖片、第幾格、編輯與設定。`exportInput` 還沒讀好、或面板關著時，在佇列裡才讀原檔的資訊；圖還沒顯示出來時，框依記住的比例放。
 - `export(_:named:to:)` 排進 `fileTask`，一次一張。從按下起就用 `beginActivity`，300 毫秒後 `isExportingSlowly` 才是 `true`。
 - 成功後登記 `FileChange(.export(位置, trashed: nil))`：還原是丟進垃圾桶並記下位置，重做是放回。放回後畫面留在原圖。
+- 匯出、另存或 ⌘C 成功後用 `noteSaved` 記下當時的標記，離開時才不會問。
 - 工作裡只留路徑、格數、設定與編輯，不留影像或輸出的資料。
 - 錯誤的文字在 `ExportError.message` 與 `reportExport`。
 - 按 ⌘E 不放只匯出一次（`isKeyRepeat`）。數值欄位裡還沒按 Return 的內容會先套用。
