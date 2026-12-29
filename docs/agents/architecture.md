@@ -111,7 +111,7 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 - 新圖還沒好之前不呼叫 `show`，舊圖留在畫面上（規格 P3）。`blankCount` 記錄圖層變空的次數，自我測試與量測用它確認沒有閃動。
 - 拖曳時可以超出邊界、放開後彈回，靠 `CanvasClipView.allowsOverscroll` 暫時放寬。
 - 動畫由 `AnimationPlayer` 在背景先解好下一格，時間到了用 `replace` 換上。
-- 編輯面板開著時，畫布另外有一份 `edit`：旋轉是圖層的轉換，裁切框是疊在上面的單色圖層，都不重畫圖片（見 [editing.md](editing.md)）。`edit` 是 `nil` 時行為和沒有編輯功能一樣。
+- 編輯面板開著時，畫布另外有一份 `edit`：旋轉是圖層的轉換，裁切框是疊在上面的單色圖層，標記是文件 view 裡的向量圖層，都不重畫圖片（見 [editing.md](editing.md)、[markup.md](markup.md)）。`edit` 是 `nil` 時行為和沒有編輯功能一樣。
 
 ## 狀態
 
@@ -124,6 +124,7 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 | `AppState+Workspace.swift` | 加入與搬移到工作空間、「已加入」的狀態、側邊面板三個分頁的動作與資料（`WorkspaceModel`、`FolderPanelModel`、`HistoryDetails`） |
 | `AppState+Grid.swift` | 進出網格、選取、縮圖大小 |
 | `AppState+Edit.swift` | 編輯面板、裁切、旋轉與它們的復原、匯出與另存、暫存檔的清理 |
+| `AppState+Markup.swift` | 標記的工具、選取、樣式與拖曳 |
 | `AppState+Settings.swift` | 設定視窗在前面時擋下哪些指令、全螢幕的外觀、重新啟動 |
 | `AppCommand.swift` | 全部指令。選單、按鍵、工具列、右鍵選單都呼叫 `perform(_:)`，不能做的時候由它判斷 |
 | `Presentation.swift` | 狀態換成介面文字：副標題、倍率、資訊欄位、錯誤訊息 |
@@ -147,7 +148,7 @@ decoder.frame(at: Int, maxPixelSize: Int = 16384) async throws -> CGImage
 
 1. `AppCommand` 加一項，在 `perform(_:)` 接到 `AppState` 的函式。網格開著時先經過 `performInGrid`，它處理意思不同的指令（方向鍵、縮放、Esc），並擋掉只對單張有意義的。
 2. 選單項目在 `QXimgApp.swift`；沒有修飾鍵的按鍵在 `KeyShortcuts.swift`，網格專用的在 `handleInGrid`。
-3. 項目不停用、標題固定，不能做的時候由函式自己判斷。
+3. 有快捷鍵的項目不停用、標題固定，不能做的時候由函式自己判斷。「標記」子選單的項目沒有選單快捷鍵，可以依面板與選取停用。
 4. 會新增、搬移、改名或丟棄檔案的，加進 `AppCommand.changesFiles`，設定視窗在最前面時才會擋下。
 
 ### 結束 App
@@ -179,7 +180,7 @@ SwiftUI 的 `Settings` 場景，內容是 `Views/SettingsView.swift`，視窗記
 
 ## 側邊面板
 
-`Views/SidePanel.swift` 是三個分頁，清單共用 `Views/PanelList.swift`（`NSTableView`，重複使用看得到的列，不接受鍵盤焦點）。分頁按鈕、編輯面板的輸出尺寸與格式選單在 `Views/FullWidthControls.swift`：和面板一樣寬，文字放不下時縮小字級。
+`Views/SidePanel.swift` 是三個分頁，清單共用 `Views/PanelList.swift`（`NSTableView`，重複使用看得到的列，不接受鍵盤焦點）。分頁按鈕、編輯面板的標記大小、輸出尺寸與格式選單在 `Views/FullWidthControls.swift`：和面板一樣寬，文字放不下時縮小字級。
 
 - **工作空間分頁**的資料在 `WorkspaceModel`。監看從選了工作空間就一直開著，因為工具列的「已加入」也要跟著變；面板的清單只在這個分頁看得到時才讀。畫布的清單是工作空間時，由 `AppState` 自己的監看更新。
 - **「已加入」**（`isInWorkspace`）：切換後停 150 毫秒才在背景比對，再切換就取消，結果有快取，工作空間一有變動就清掉。
@@ -248,7 +249,7 @@ FileOperations.trash(_: URL) async throws -> TrashedFile                   // �
 
 ## 編輯與輸出
 
-`QXimg/Editing`。編輯內容是一個值（`EditState`），每個操作都是純函式；`ExportPlan` 算出實際的寬高、格式與檔名；`ImageExporter` 從原檔重新解碼並編碼，由 `NewFile` 放進資料夾。輸出不使用 `ImageDecoder` 與快取的影像，它們會縮小、會變成預乘。面板是 `Views/EditPanel.swift`。簽名、介面怎麼接與容易用錯的地方在 [編輯與輸出的程式介面](editing.md)。標記在 `Editing/Markup`，是 `EditState` 裡的一份清單，畫面與輸出用同一份畫法（`MarkupDrawing`），還沒有接到 `AppState` 與畫布，見 [標記的程式介面](markup.md)。
+`QXimg/Editing`。編輯內容是一個值（`EditState`），每個操作都是純函式；`ExportPlan` 算出實際的寬高、格式與檔名；`ImageExporter` 從原檔重新解碼並編碼，由 `NewFile` 放進資料夾。輸出不使用 `ImageDecoder` 與快取的影像，它們會縮小、會變成預乘。面板是 `Views/EditPanel.swift`。簽名、介面怎麼接與容易用錯的地方在 [編輯與輸出的程式介面](editing.md)。標記在 `Editing/Markup`，是 `EditState` 裡的一份清單，畫面與輸出用同一份畫法（`MarkupDrawing`），見 [標記的程式介面](markup.md)。
 
 ## 工作空間與保存
 
@@ -263,4 +264,4 @@ FileOperations.trash(_: URL) async throws -> TrashedFile                   // �
 - `--selftest`：在真正的 App 裡跑一遍主要流程。
 - `--bench-decode`：逐張量測解碼時間與記憶體尖峰，輸出 JSON。
 - `--bench-export`：量測輸出成各種格式的時間與記憶體。
-- `--bench-ui`：在真正的視窗裡量測切換、開檔、記憶體與主執行緒停頓（規格 P1 到 P5），以及加入、網格與工作空間分頁、編輯（E1 到 E3）。
+- `--bench-ui`：在真正的視窗裡量測切換、開檔、記憶體與主執行緒停頓（規格 P1 到 P5），以及加入、網格與工作空間分頁、編輯與標記（E1 到 E3、K1 到 K3）。

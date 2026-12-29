@@ -1,7 +1,7 @@
 # QXimg 標記的程式介面
 
-> 狀態：Active。各節是現況。資料、計算、算圖與輸出已實作；畫布上的操作、面板與文字輸入還沒有接上。
-> 權威範圍：`QXimg/Editing/Markup` 的型別、簽名、用法與容易用錯的地方，以及標記怎麼畫、怎麼進到輸出。行為的規則在 [標記規格](../contracts/markup-spec.md)；裁切、旋轉與輸出的流程在 [編輯與輸出的程式介面](editing.md)。
+> 狀態：Active。各節是現況。已經接到畫布、面板、選單與快捷鍵；還沒有的是文字的輸入、離開圖片前的詢問、⌘C 拷貝編輯後的圖片。
+> 權威範圍：`QXimg/Editing/Markup` 的型別、簽名、用法與容易用錯的地方，標記怎麼畫、怎麼進到輸出，以及怎麼接到 `AppState` 與畫布。行為的規則在 [標記規格](../contracts/markup-spec.md)；裁切、旋轉與輸出的流程在 [編輯與輸出的程式介面](editing.md)。
 
 什麼時候讀：碰標記的工具、選取、文字、馬賽克，或改標記在輸出裡的樣子之前。
 
@@ -16,6 +16,8 @@
 | `MarkupTextLayout.swift` | 文字的排版與字體 |
 | `MarkupDrawing.swift` | 每個物件的 `CGPath` 與樣式、畫進 `CGContext` |
 | `Mosaic.swift` | 格子的位置（`MosaicGrid`）、畫面用的 `MosaicPreview` |
+| `MarkupToolChoice.swift` | 介面上的九個工具（含「選取」）與按鍵 |
+| `MarkupSelectionGeometry.swift` | 選取的外框與控制點在畫布上的位置 |
 | `Bitmap+Markup.swift` | 輸出時把標記疊到像素上 |
 
 ## 座標
@@ -39,7 +41,7 @@ state.hasEdits                         // 有旋轉、裁切或標記（⌘C 用
 ```
 
 - `EditState` 仍然是一個值，直接放進復原紀錄。`replacing` 用 `id` 找，找不到時不變。
-- `MarkupTool` 只有八種物件，沒有「選取」，介面自己表示（例如 `MarkupTool?`，`nil` 是選取）。
+- `MarkupTool` 只有八種物件，沒有「選取」；介面用 `MarkupToolChoice`。
 
 ## 畫
 
@@ -51,8 +53,6 @@ if let new = draft.finished(scale: scale) { state = state.adding(new) }     // �
 ```
 
 - `scale` 是圖片一個像素在畫面上幾點，全部的函式都一樣。
-- 拖曳期間把 `draft.markup` 另外畫在最上面，放開才加進 `EditState`，一筆只記一步復原。
-- 螢光筆的顏色由呼叫端記，放進傳入的 `style`。
 - 箭頭與直線按 Shift 時，斜的長度取兩個方向的平均。矩形類按 Shift 時邊長取較長的那個方向，受圖片限制。
 - 矩形、橢圓、馬賽克每邊至少 1 像素。馬賽克的範圍往外取整：碰到的像素都算在內。
 - 手繪時按 Shift 是直線，放開 Shift 回到畫過的線（期間經過的點照記）。
@@ -134,7 +134,33 @@ let preview = await MosaicPreview.make(rect: rect, image: decoded.image, imageSi
 - 結果是一格一個像素的小圖。放在 `preview.frame`，用最近點放大（`magnificationFilter = .nearest`），再用 `preview.clip` 裁掉最右與最下多出來的部分。直接把小圖撐滿 `clip`，格子的大小就不對。
 - 格子的位置與大小和輸出相同；`image` 比原圖小時顏色只是接近。
 - 旋轉之後格子從新的左上角重新排，要重新計算。動畫換格、換成完整解析度之後也是。
-- 拖曳時會連續呼叫，只留最後一次的結果；等新的算好才換掉舊的。數字在[量測結果](measurements.md)。
+- 數字在[量測結果](measurements.md)。
+
+## 接到 App
+
+狀態與操作在 `App/AppState+Markup.swift`，畫布在 `Views/ImageCanvasView.swift` 與 `Views/MarkupCanvas.swift`，面板在 `Views/MarkupSection.swift`。
+
+### 狀態
+
+- `markupTool`：打開或關掉面板都回到 `.select`，換圖時留著。`markupSelection` 只有 `id`、種類與樣式，移動時不變，面板與選單才不會跟著重算；`edit` 每次改變後由 `syncMarkupSelection()` 更新，物件不在就清掉。
+- `markupSettings`（`MarkupSettings`）是之後新物件的樣式。面板讀 `markupStyle`：有選取時是那個物件的。
+- `markupDrag` 是正在畫、移動或調整的那一個。**放開之前不動 `edit`**，畫布另外畫 `markupDrag.markup`；放開時用 `change(to:from:)` 記一步。裁切的拖曳則會一直改 `edit`。`isDraggingEdit`、`cancelEditDrag()` 兩種都管，拖曳中其他調整不作用。
+- 復原沿用 `EditStep`，`startEditing()` 丟掉標記與步驟。
+
+### 畫布
+
+- `MarkupRenderer` 的圖層放在文件 view 裡、圖片之上，座標是圖片像素，用一個 `affineTransform` 換算。縮放、捲動與裁切框的拖曳都不必碰它；`CAShapeLayer` 在任何倍率都清楚。只重算 `Markup` 有變的物件。
+- 有表情符號的文字畫成一張圖當圖層內容，長邊最多 2048 像素，再放大會比輸出模糊。
+- 馬賽克每個物件一次算一個，算的期間又變了就只補算最後一次。
+- 外框與控制點是 `MarkupSelectionView`，在裁切框之上，跟著 `updateCropOverlay()` 更新。
+- `mouseDown` 的順序：畫圖的工具 → `markupTarget(at:)`（控制點、物件）→ 點兩下縮放 → 裁切 → 平移。空白處要沒有拖動就放開才取消選取。
+- `cacheDisplay` 不套用最近點放大，截圖裡的馬賽克是模糊的；自我測試用 `CARenderer` 檢查真正的樣子。
+
+### 接下一步的地方
+
+- **文字工具**：從 `MarkupToolChoice.available` 的排除拿掉，面板、選單與 `T` 就會出現；`beginDrawing` 對文字會是 `nil`，要在 `mouseDown` 的那一段另外處理。輸入框放進文件 view，或疊在 `selectionOverlay` 的位置並跟著 `positionChanged()` 移動。點兩下文字目前是選取，接在 `beginMarkupDrag(at:)`。焦點是 `NSText` 時單鍵快捷鍵已經不作用。
+- **離開前詢問**：會丟掉標記的入口是 `show(at:)`、`open(urls:)`、`setEditPanel(false)`、`enterGrid()`、丟垃圾桶與搬移、關閉視窗與結束 App。`startEditing()` 是丟掉的那一刻，太晚了。還沒有「上次匯出之後又改過」的記錄。
+- **⌘C**：`copyImage()`（`AppState+Files.swift`），用 `state.hasEdits` 判斷，`makeExportRequest()` 與 `ImageExporter.pngData` 產生內容。
 
 ## 輸出
 

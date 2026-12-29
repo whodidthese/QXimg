@@ -367,11 +367,15 @@ extension SelfTest {
         app.setEditPanel(true)
         await pause(200)
         let segments = views(FittingSegmentedControl.self, in: window?.contentView).sorted { $0.convert(CGPoint.zero, to: nil).x < $1.convert(CGPoint.zero, to: nil).x }
-        guard segments.count == 2 else { return check("面板：兩個分段按鈕", false, "\(segments.count)") }
-        let tabs = segments[0], sizes = segments[1]
         func isEqual(_ control: NSSegmentedControl) -> Bool {
             control.segmentCount == 3 && control.segmentDistribution == .fillEqually && (0..<3).allSatisfy { control.width(forSegment: $0) == 0 }
         }
+        guard segments.count == 3 else { return check("面板：三個分段按鈕", false, "\(segments.count)") }
+        // 編輯面板的兩個由上而下是標記的大小、輸出尺寸。
+        let tabs = segments[0], editing = segments[1...].sorted { $0.convert(CGPoint.zero, to: nil).y > $1.convert(CGPoint.zero, to: nil).y }
+        let sizes = editing[1]
+        check("標記的大小：和輸出尺寸一樣寬、三格等寬", near(editing[0].frame.width, sizes.frame.width, 0.5) && isEqual(editing[0]) && editing[0].selectedSegment == 1,
+              "\(editing[0].frame.width)")
         // 面板寬 300，右邊 1 是分隔線，左右各留 12。
         let expected = Layout.panelWidth - 1 - 24
         check("側邊面板的分頁：滿寬、三格等寬", near(tabs.frame.width, expected, 0.5) && isEqual(tabs), "\(tabs.frame.width) 應為 \(expected)")

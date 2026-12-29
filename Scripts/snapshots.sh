@@ -80,6 +80,8 @@ edits() {
   take edit --edit on --open "$photo"
   take edit-16x9 --edit on --crop-ratio 16:9 --open "$photo" --long-side 1600 --format heic
   take edit-dragging --edit on --crop 600,400,1500,1000 --crop-drag on --open "$photo"
+  take edit-markup --edit on --markups on --markup-select 1 --open "$photo"
+  take edit-markup-tool --edit on --markups on --markup-tool highlighter --crop 500,300,1500,1000 --open "$photo"
   take edit-rotated --edit on --rotate 1 --open "$S/orientation" --percent 50
   take edit-zoomed --edit on --crop 1400,920,200,160 --zoom 200 --open "$photo" --format png
   take edit-both-panels --edit on --crop-ratio 1:1 --panel workspace --workspace "$inbox" --open "$photo"

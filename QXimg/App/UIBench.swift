@@ -55,6 +55,11 @@ enum UIBench {
             var decodesWhileDragging = 0
             /// 2400 萬像素的 JPEG，從 ⌘E 到檔案寫好。
             var export: [Double] = []
+            /// K1 那一筆實際留下幾個點。
+            var strokePoints = 0
+            /// 馬賽克：每一次拖曳事件到畫面上是那個範圍（或更新的範圍）的預覽。
+            var mosaicDelay: [Double] = []
+            var mosaicDelayFull: [Double] = []
         }
 
         struct Workspace: Encodable {
@@ -504,7 +509,115 @@ enum UIBench {
             app.perform(.export)
             await app.fileTask?.value
         }
+        await markup(canvas, mouse, &result)
         report.edit = result
+    }
+
+    /// K1 到 K3。滑鼠事件每 1/120 秒一個。
+    private static func markup(_ canvas: ImageCanvasView, _ mouse: (NSEvent.EventType, CGPoint) -> Void, _ result: inout Report.Edit) async {
+        await waitForPreload()
+        app.setZoom(.fit)
+        app.setCropRatio(.free)
+        app.resetCrop()
+        await nextIdle()
+        guard let size = app.edit?.canvasSize else { return }
+        func location(_ pixel: CGPoint) -> CGPoint {
+            guard let rect = canvas.geometry?.imageRect(origin: canvas.clipView.bounds.origin, at: canvas.scale) else { return .zero }
+            return CGPoint(x: rect.minX + pixel.x / Double(size.width) * rect.width, y: rect.maxY - pixel.y / Double(size.height) * rect.height)
+        }
+        func pace(_ count: Int, _ step: (Int) -> Void) async {
+            var next = clock.now
+            for index in 0..<count {
+                next = next + .microseconds(8_333)
+                try? await clock.sleep(until: next, tolerance: .zero)
+                step(index)
+            }
+        }
+
+        // K1：一筆超過 2000 個點。靠得太近的點不會留下，所以多畫一些。
+        app.setMarkupTool(.pen)
+        let stroke = MarkupSamples.stroke(points: 2101, in: size).map(location)
+        await measureStalls("K1 手繪 2000 多個點") {
+            mouse(.leftMouseDown, stroke[0])
+            await pace(stroke.count - 1) { mouse(.leftMouseDragged, stroke[$0 + 1]) }
+            mouse(.leftMouseUp, stroke[stroke.count - 1])
+            await nextIdle()
+        }
+        if case .pen(let points)? = app.edit?.markups.last?.shape { result.strokePoints = points.count }
+
+        // K3：從左上往右下拉出一個馬賽克，最大約佔畫面四分之一。
+        func mosaic() async -> [Double] {
+            app.setMarkupTool(.mosaic)
+            var waiting: [(rect: CropRect, time: ContinuousClock.Instant)] = [], delays: [Double] = []
+            canvas.markupRenderer.onMosaic = { rect in
+                guard let index = waiting.lastIndex(where: { $0.rect == rect }) else { return }
+                delays += waiting[...index].map { milliseconds($0.time, clock.now) }
+                waiting.removeSubrange(...index)
+            }
+            let start = CGPoint(x: canvas.bounds.width * 0.25, y: canvas.bounds.height * 0.75)
+            mouse(.leftMouseDown, start)
+            await pace(360) { index in
+                let t = 0.55 + 0.45 * sin(Double(index) / 30)
+                mouse(.leftMouseDragged, CGPoint(x: start.x + canvas.bounds.width * 0.5 * t, y: start.y - canvas.bounds.height * 0.5 * t))
+                if case .mosaic(let rect)? = app.markupDrag?.markup?.shape, waiting.last?.rect != rect { waiting.append((rect, clock.now)) }
+            }
+            await wait(timeout: 2) { waiting.isEmpty }
+            // 一直沒有出現的不能漏掉。
+            delays += waiting.map { milliseconds($0.time, clock.now) }
+            mouse(.leftMouseUp, start)
+            canvas.markupRenderer.onMosaic = nil
+            await nextIdle()
+            return delays
+        }
+        await measureStalls("K3 拖曳馬賽克") { result.mosaicDelay = await mosaic() }
+        app.setZoom(.scale(1))
+        await wait { canvas.contents?.width == 8000 }
+        try? await clock.sleep(for: .milliseconds(500))
+        app.setZoom(.fit)
+        await nextIdle()
+        await measureStalls("K3 拖曳馬賽克（完整解析度）") { result.mosaicDelayFull = await mosaic() }
+
+        // K2：再加到 100 個，八種都有。
+        app.setMarkupTool(.select)
+        while let edit = app.edit, edit.markups.count < 100 {
+            let samples = MarkupSamples.all(in: size), room = 100 - edit.markups.count, shift = Double(edit.markups.count) * 6
+            let new = samples.prefix(room).map { $0.moved(by: CGSize(width: shift, height: shift), in: size) }
+            app.change(to: new.reduce(edit) { $0.adding(Markup(shape: $1.shape, style: $1.style ?? MarkupStyle())) }, from: edit)
+        }
+        await wait { canvas.markupRenderer.mosaicFrames.values.allSatisfy(\.isCurrent) }
+        await nextIdle()
+        let middle = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)
+        await measureStalls("K2 100 個標記，縮放") {
+            await pace(360) { index in canvas.magnify(by: exp(cos(Double(index) / 30) * 0.05), at: middle) }
+        }
+        app.setZoom(.scale(1))
+        await nextIdle()
+        await measureStalls("K2 100 個標記，捲動") {
+            await pace(360) { index in
+                canvas.clipView.setBoundsOrigin(CGPoint(x: canvas.clipView.bounds.origin.x + cos(Double(index) / 30) * 20,
+                                                        y: canvas.clipView.bounds.origin.y + sin(Double(index) / 30) * 20))
+                canvas.scrollView.reflectScrolledClipView(canvas.clipView)
+            }
+        }
+        app.setZoom(.fit)
+        await nextIdle()
+        await measureStalls("K2 100 個標記，拖曳裁切框") {
+            guard let frame = canvas.cropGeometry?.frame else { return }
+            let start = CGPoint(x: frame.minX, y: frame.maxY)
+            mouse(.leftMouseDown, start)
+            await pace(360) { index in
+                let angle = Double(index) / 30
+                mouse(.leftMouseDragged, CGPoint(x: start.x + (1 - cos(angle)) * 90, y: start.y - (1 - cos(angle)) * 60 + sin(angle) * 20))
+            }
+            mouse(.leftMouseUp, start)
+        }
+        await measureStalls("K2 100 個標記，移動一個") {
+            guard let markup = app.edit?.markups.last else { return }
+            let start = location(CGPoint(x: markup.frame.midX, y: markup.frame.midY))
+            mouse(.leftMouseDown, start)
+            await pace(240) { index in mouse(.leftMouseDragged, CGPoint(x: start.x + sin(Double(index) / 30) * 80, y: start.y)) }
+            mouse(.leftMouseUp, start)
+        }
     }
 
     @concurrent private static func photo(_ large: URL, in work: URL) async throws -> URL {

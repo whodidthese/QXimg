@@ -17,7 +17,7 @@ struct CanvasRepresentable: NSViewRepresentable {
     func updateNSView(_ view: ImageCanvasView, context: Context) { view.isBlack = isFullScreen }
 }
 
-/// 由下而上：背景色、棋盤格、`NSScrollView`（裡面是圖片）、裁切框。倍率與位置的計算都在 `CanvasGeometry`。
+/// 由下而上：背景色、棋盤格、`NSScrollView`（裡面是圖片與標記）、裁切框、選取的標記的外框。倍率與位置的計算都在 `CanvasGeometry`。
 final class ImageCanvasView: NSView, ImageCanvas {
     private let app: AppState
     private let checkerboard = CheckerboardView()
@@ -25,6 +25,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
     let clipView = CanvasClipView()
     private let document = ImageDocumentView()
     private let cropOverlay = CropOverlayView()
+    private let selectionOverlay = MarkupSelectionView()
 
     /// 原圖的尺寸，還沒旋轉。
     private var pixelSize: PixelSize?
@@ -47,6 +48,12 @@ final class ImageCanvasView: NSView, ImageCanvas {
     /// 滑鼠停在畫布上的位置，只有編輯時才追蹤。
     private var hoverLocation: CGPoint?
     private var hoverArea: NSTrackingArea?
+    /// 拖標記時指標最後的位置：Shift 按下或放開時指標沒有動，要用它再算一次。
+    private var markupLocation: CGPoint?
+    /// 按在空白處的位置。沒有拖動就放開時取消選取。
+    private var blankClick: CGPoint?
+    /// 圖層的影像換過幾次，馬賽克的預覽才知道要不要重算。
+    private var contentsNumber = 0
 
     /// 清單不是空的、也不是無法顯示的檔案，圖層內容卻被清掉的次數。任何時候都應該是 0（規格 P3）。
     private(set) var blankCount = 0
@@ -77,6 +84,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
         addSubview(checkerboard)
         addSubview(scrollView)
         addSubview(cropOverlay)
+        addSubview(selectionOverlay)
 
         document.imageLayer.onChange = { [weak self] wasCleared in self?.contentsChanged(wasCleared: wasCleared) }
         clipView.postsBoundsChangedNotifications = true
@@ -105,10 +113,13 @@ final class ImageCanvasView: NSView, ImageCanvas {
         self.zoom = zoom
         self.edit = edit
         updateHoverTracking()
+        blankClick = nil
         document.imageLayer.contents = image
+        contentsNumber += 1
         checkerboard.isHidden = !image.hasAlpha
-        guard let geometry else { return }
-        document.setSize(geometry.documentSize, rotation: rotation)
+        guard let geometry else { return updateMarkups() }
+        document.setSize(geometry.documentSize, rotation: rotation, canvas: geometry.pixelSize)
+        updateMarkups()
         if !keepsPosition { center = CGPoint(x: geometry.documentSize.width / 2, y: geometry.documentSize.height / 2) }
         applyZoom()
         setAccessibilityLabel(app.current?.name)
@@ -117,6 +128,8 @@ final class ImageCanvasView: NSView, ImageCanvas {
     func replace(_ image: CGImage) {
         guard pixelSize != nil else { return }
         document.imageLayer.contents = image
+        contentsNumber += 1
+        updateMarkups()
     }
 
     func clear() {
@@ -126,6 +139,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
         pixelSize = nil
         edit = nil
         updateHoverTracking()
+        updateMarkups()
         updateCropOverlay()
         checkerboard.isHidden = true
         document.imageLayer.contents = nil
@@ -133,22 +147,28 @@ final class ImageCanvasView: NSView, ImageCanvas {
         updateCursor()
     }
 
-    /// 編輯內容改變。只移動圖層，不重畫、不搬動圖片的像素。
+    /// 編輯內容改變。只移動圖層，不重畫、不搬動圖片的像素；標記只重算有改變的。
     func setEdit(_ new: EditState?) {
         let old = edit, turns = (new?.rotation ?? .none).quarterTurns - rotation.quarterTurns
         let before = geometry
         edit = new
         if new == nil { cropDrag = nil }
         updateHoverTracking()
-        guard let before else { return }
+        guard let before else { return updateMarkups() }
         // 旋轉改變尺寸，面板的開關改變「符合視窗」的留白。其他的只動裁切框。
-        guard turns != 0 || (old == nil) != (new == nil) else { return updateCropOverlay() }
+        guard turns != 0 || (old == nil) != (new == nil) else {
+            updateMarkups()
+            updateCropOverlay()
+            if cropDrag == nil { updateCursor() }
+            return
+        }
         stopMotion()
         if turns != 0, let geometry {
             endPanning()
             center = CanvasGeometry.rotated(center, in: before.documentSize, quarterTurns: turns)
-            document.setSize(geometry.documentSize, rotation: rotation)
+            document.setSize(geometry.documentSize, rotation: rotation, canvas: geometry.pixelSize)
         }
+        updateMarkups()
         applyZoom()
     }
 
@@ -199,6 +219,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
         isAdjusting = true
         scrollView.frame = bounds
         cropOverlay.frame = bounds
+        selectionOverlay.frame = bounds
         isAdjusting = false
         applyZoom()
     }
@@ -208,7 +229,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
         guard let geometry else { return }
         if document.frame.size != geometry.documentSize {
             // 圖片比畫布更早準備好（從 Finder 啟動）時，到這裡才知道畫布與螢幕。
-            document.setSize(geometry.documentSize, rotation: rotation)
+            document.setSize(geometry.documentSize, rotation: rotation, canvas: geometry.pixelSize)
             center = CGPoint(x: geometry.documentSize.width / 2, y: geometry.documentSize.height / 2)
         }
         let scale = geometry.scale(for: zoom)
@@ -251,7 +272,10 @@ final class ImageCanvasView: NSView, ImageCanvas {
                                    viewport: bounds.size, backingScale: backingScale)
     }
 
-    private func updateCropOverlay() { cropOverlay.show(cropGeometry, isDragging: cropDrag != nil) }
+    private func updateCropOverlay() {
+        cropOverlay.show(cropGeometry, isDragging: cropDrag != nil)
+        updateSelection()
+    }
 
     /// 三等分線有沒有出現。
     var showsThirds: Bool { cropOverlay.showsThirds }
@@ -285,7 +309,7 @@ final class ImageCanvasView: NSView, ImageCanvas {
         guard let geometry, document.frame.size != geometry.documentSize else { return }
         // 螢幕倍率變了：文件的大小跟著變，中心要換算成新的座標。
         let ratio = CGPoint(x: center.x / max(document.frame.width, 1), y: center.y / max(document.frame.height, 1))
-        document.setSize(geometry.documentSize, rotation: rotation)
+        document.setSize(geometry.documentSize, rotation: rotation, canvas: geometry.pixelSize)
         center = CGPoint(x: ratio.x * geometry.documentSize.width, y: ratio.y * geometry.documentSize.height)
         applyZoom()
     }
@@ -317,8 +341,8 @@ final class ImageCanvasView: NSView, ImageCanvas {
             return true
         }
         guard !overflows else { return false }
-        // 拖裁切框的途中不小心碰到滾輪，不可以換圖而丟掉正在做的調整。
-        if cropDrag != nil { return true }
+        // 拖裁切框或標記的途中不小心碰到滾輪，不可以換圖而丟掉正在做的調整。
+        if cropDrag != nil || app.markupDrag != nil { return true }
         let phase: ScrollStepper.Phase = if !event.momentumPhase.isEmpty { .momentum }
             else if event.phase.contains(.began) || event.phase.contains(.mayBegin) { .began }
             else if event.phase.contains(.ended) || event.phase.contains(.cancelled) { .ended }
@@ -347,11 +371,19 @@ final class ImageCanvasView: NSView, ImageCanvas {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         stopMotion()
+        blankClick = nil
         let location = convert(event.locationInWindow, from: nil)
+        // 畫圖的工具：拖曳一律是畫。連續快速地畫兩筆時點擊數是 2，不可以當成點兩下。
+        if edit != nil, app.markupTool != .select {
+            if let point = pixel(at: location), app.beginDrawing(at: point) { markupLocation = location }
+            return
+        }
+        if beginMarkupDrag(at: location) { return }
         if event.clickCount == 2 {
             toggleZoom(at: location)
             return
         }
+        blankClick = location
         if beginCropDrag(at: location) { return }
         guard overflows else { return }
         let origin = clipView.bounds.origin
@@ -362,6 +394,15 @@ final class ImageCanvasView: NSView, ImageCanvas {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if app.markupDrag != nil {
+            markupLocation = convert(event.locationInWindow, from: nil)
+            dragMarkup(shift: event.modifierFlags.contains(.shift))
+            return
+        }
+        if let click = blankClick {
+            let location = convert(event.locationInWindow, from: nil)
+            if hypot(location.x - click.x, location.y - click.y) >= MarkupDraft.minimumDrag { blankClick = nil }
+        }
         if let cropDrag {
             guard let pixel = pixel(at: convert(event.locationInWindow, from: nil)) else { return }
             app.dragCrop(cropDrag.drag, by: CGSize(width: pixel.x - cropDrag.start.x, height: pixel.y - cropDrag.start.y))
@@ -385,6 +426,15 @@ final class ImageCanvasView: NSView, ImageCanvas {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if app.markupDrag != nil {
+            if let geometry { app.endMarkupDrag(scale: geometry.pointsPerPixel(at: scale)) } else { app.cancelMarkupDrag() }
+            hoverLocation = convert(event.locationInWindow, from: nil)
+            updateCursor()
+            return
+        }
+        // 點空白處。拖曳裁切框或平移時選取留著。
+        if blankClick != nil { app.selectMarkup(nil) }
+        blankClick = nil
         if cropDrag != nil {
             app.endCropDrag()
             hoverLocation = convert(event.locationInWindow, from: nil)
@@ -443,6 +493,65 @@ final class ImageCanvasView: NSView, ImageCanvas {
         NSCursor.pop()
     }
 
+    // MARK: - 標記
+
+    /// 標記的圖層跟上目前的編輯內容與正在拖的那一個。
+    private func updateMarkups() {
+        let markups = edit?.markups ?? [], live = app.markupDrag?.markup
+        let source = markups.isEmpty && live == nil ? nil : edit.flatMap { edit in
+            contents.map { MarkupRenderer.Source(image: $0, imageSize: edit.imageSize, rotation: edit.rotation, number: contentsNumber) }
+        }
+        document.markups.show(markups, live: edit == nil ? nil : live, canvas: edit?.canvasSize ?? PixelSize(width: 1, height: 1), source: source)
+    }
+
+    /// 工具、選取，或正在拖的標記改變了。
+    func markupChanged() {
+        updateMarkups()
+        updateSelection()
+        updateCursor()
+    }
+
+    /// 選取的標記目前的外框與控制點。沒有選取時是 `nil`。
+    private var selectionGeometry: MarkupSelectionGeometry? {
+        guard let id = app.markupSelection?.id, let edit, let geometry else { return nil }
+        let live = app.markupDrag?.markup
+        guard let markup = live?.id == id ? live : edit.markup(id) else { return nil }
+        return MarkupSelectionGeometry(markup, canvas: edit.canvasSize, imageRect: geometry.imageRect(origin: clipView.bounds.origin, at: scale),
+                                       backingScale: backingScale)
+    }
+
+    private func updateSelection() { selectionOverlay.show(selectionGeometry) }
+
+    /// 畫面上的外框與控制點，沒有選取時是 `nil`。
+    var shownSelection: MarkupSelectionGeometry? { selectionOverlay.geometry }
+    var markupRenderer: MarkupRenderer { document.markups }
+
+    /// 這個位置會拖到哪個標記：先看選取的物件的控制點，再看物件。都不是時是 `nil`。
+    func markupTarget(at location: CGPoint) -> (markup: Markup, handle: MarkupHandle?)? {
+        guard let edit, !edit.markups.isEmpty, let geometry, let point = pixel(at: location) else { return nil }
+        let points = geometry.pointsPerPixel(at: scale)
+        if let id = app.markupSelection?.id, let selected = edit.markup(id), let handle = selected.handle(at: point, scale: points) {
+            return (selected, handle)
+        }
+        return edit.markups.hit(at: point, scale: points, canvas: edit.canvasSize).map { ($0, nil) }
+    }
+
+    private func beginMarkupDrag(at location: CGPoint) -> Bool {
+        guard let target = markupTarget(at: location), let point = pixel(at: location),
+              app.beginMarkupDrag(target.markup, handle: target.handle, at: point) else { return false }
+        markupLocation = location
+        return true
+    }
+
+    private func dragMarkup(shift: Bool) {
+        guard let geometry, let point = markupLocation.flatMap(pixel(at:)) else { return }
+        app.dragMarkup(to: point, shift: shift, scale: geometry.pointsPerPixel(at: scale))
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        if app.markupDrag != nil { dragMarkup(shift: event.modifierFlags.contains(.shift)) } else { super.flagsChanged(with: event) }
+    }
+
     // MARK: - 裁切
 
     /// 畫布上的位置是圖片的哪個像素，(0, 0) 是左上角。可以在圖片外面。
@@ -499,7 +608,10 @@ final class ImageCanvasView: NSView, ImageCanvas {
     }
 
     private func updateCursor() {
-        let cursor: NSCursor? = if let cropDrag { CropCursor.cursor(for: cropDrag.drag, isDragging: true) }
+        let cursor: NSCursor? = if let markupDrag = app.markupDrag { MarkupCursor.cursor(for: markupDrag) }
+            else if let cropDrag { CropCursor.cursor(for: cropDrag.drag, isDragging: true) }
+            else if edit != nil, app.markupTool != .select { MarkupCursor.crosshair }
+            else if let target = hoverLocation.flatMap(markupTarget(at:)) { MarkupCursor.cursor(for: target.markup, target.handle) }
             else if let drag = hoverLocation.flatMap(cropDrag(at:)) { CropCursor.cursor(for: drag, isDragging: false) }
             else { overflows ? .openHand : nil }
         if scrollView.documentCursor !== cursor { scrollView.documentCursor = cursor }
@@ -545,9 +657,10 @@ final class CanvasClipView: NSClipView {
     }
 }
 
-/// 只有圖層，沒有 `draw(_:)`。
+/// 只有圖層，沒有 `draw(_:)`。標記疊在圖片上，跟著一起縮放與捲動。
 private final class ImageDocumentView: NSView {
     let imageLayer = ImageLayer()
+    let markups = MarkupRenderer()
 
     init() {
         super.init(frame: .zero)
@@ -557,13 +670,15 @@ private final class ImageDocumentView: NSView {
         // 螢幕等級的影像可能比畫布大很多，縮小時要用 mipmap，細線才不會閃爍。
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
+        layer?.addSublayer(markups.layer)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    /// 旋轉由系統合成圖層時套用，圖片的像素不動。`size` 是轉過之後的大小。
-    func setSize(_ size: CGSize, rotation: Rotation) {
+    /// 旋轉由系統合成圖層時套用，圖片的像素不動。`size` 與 `canvas`（像素）是轉過之後的大小。
+    func setSize(_ size: CGSize, rotation: Rotation, canvas: PixelSize) {
         setFrameSize(size)
+        markups.setSize(size, canvas: canvas)
         imageLayer.bounds.size = rotation.swapsSides ? CGSize(width: size.height, height: size.width) : size
         imageLayer.position = CGPoint(x: size.width / 2, y: size.height / 2)
         // 直接寫整數，用三角函數算的 90 度會差一點點。這裡的 y 向上，順時針是負的角度。
@@ -582,7 +697,7 @@ private final class CropOverlayView: NSView {
     private let shades = (0..<4).map { _ in PlainLayer() }
     private let thirds = (0..<4).map { _ in PlainLayer() }
     private let border = PlainLayer()
-    private let handles = Dictionary(uniqueKeysWithValues: CropHandle.allCases.map { ($0, PlainLayer()) })
+    private let handles = Dictionary(uniqueKeysWithValues: CropHandle.allCases.map { ($0, PlainLayer.handle()) })
     private(set) var showsThirds = false
 
     init() {
@@ -594,13 +709,6 @@ private final class CropOverlayView: NSView {
         for layer in thirds { layer.backgroundColor = CGColor(gray: 1, alpha: 0.6) }
         border.borderColor = .white
         border.borderWidth = 1
-        for layer in handles.values {
-            layer.backgroundColor = .white
-            layer.cornerRadius = 2
-            // 白底的圖上也看得出來。
-            layer.borderColor = CGColor(gray: 0, alpha: 0.45)
-            layer.borderWidth = 1
-        }
         for part in shades + thirds + [border] + handles.values { layer?.addSublayer(part) }
     }
 
@@ -630,11 +738,6 @@ private final class CropOverlayView: NSView {
     }
 }
 
-/// 沒有隱含動畫的圖層。
-private final class PlainLayer: CALayer {
-    override func action(forKey event: String) -> (any CAAction)? { nil }
-}
-
 @MainActor
 enum CropCursor {
     static func cursor(for drag: CropDrag, isDragging: Bool) -> NSCursor {
@@ -658,6 +761,24 @@ enum CropCursor {
         }
         return (handle, NSCursor.frameResize(position: position, directions: .all))
     })
+}
+
+@MainActor
+enum MarkupCursor {
+    static let crosshair = NSCursor.crosshair
+
+    static func cursor(for drag: MarkupDrag) -> NSCursor {
+        switch drag.kind {
+        case .draw: crosshair
+        case .move: .closedHand
+        // 拖到另一邊時方向會變，看目前的樣子。
+        case .resize(let original, let handle): cursor(for: drag.markup ?? original, handle)
+        }
+    }
+
+    static func cursor(for markup: Markup, _ handle: MarkupHandle?) -> NSCursor {
+        handle.map { CropCursor.cursor(for: .resize(markup.direction(of: $0)), isDragging: false) } ?? .openHand
+    }
 }
 
 /// 沒有隱含動畫，並回報內容的改變。

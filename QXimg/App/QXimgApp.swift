@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// 選單與快捷鍵。
 ///
-/// 選單項目一律不依狀態停用、標題也不隨狀態改變：選單的啟用狀態不一定跟得上 `AppState`
+/// 有快捷鍵的選單項目一律不依狀態停用、標題也不隨狀態改變：選單的啟用狀態不一定跟得上 `AppState`
 /// （App 在背景時不會更新），停用中的項目會把快捷鍵吃掉而不執行。不能做的時候該怎麼辦，由各個動作自己判斷。
 ///
 /// 不必按 ⌘ 的單鍵快捷鍵由 `KeyShortcuts` 處理。
@@ -197,6 +197,31 @@ private struct ImageMenuItems: View {
             .keyboardShortcut("l")
         Button("Rotate Right") { app.perform(.rotateRight) }
             .keyboardShortcut("r")
+
+        Divider()
+
+        MarkupMenu(app: app)
+    }
+}
+
+/// 標記的工具。項目沒有選單的快捷鍵（單鍵由 `KeyShortcuts` 處理），所以可以依狀態停用。
+///
+/// 只讀面板的開關、工具與選取：讀 `edit` 或 `displayed` 的話，每次換圖、每次拖曳都要重建選單。
+private struct MarkupMenu: View {
+    let app: AppState
+
+    var body: some View {
+        Menu("Markup") {
+            ForEach(MarkupToolChoice.available, id: \.self) { tool in
+                Toggle(tool.titleWithKey, isOn: Binding(get: { app.markupTool == tool }, set: { _ in app.perform(.setMarkupTool(tool)) }))
+            }
+
+            Divider()
+
+            Button("Delete Markup") { app.perform(.deleteMarkup) }
+                .disabled(app.markupSelection == nil)
+        }
+        .disabled(!app.isEditPanelVisible)
     }
 }
 

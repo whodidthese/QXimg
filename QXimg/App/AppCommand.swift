@@ -13,6 +13,7 @@ enum AppCommand: Equatable {
     case togglePanel, showPanelTab(PanelTab)
     case toggleGrid, moveSelection(GridDirection, extends: Bool), clearSelection
     case toggleEditPanel, rotateLeft, rotateRight, setCropRatio(CropRatio), resetCrop
+    case setMarkupTool(MarkupToolChoice), deleteMarkup, setMarkupColor(MarkupColor), setMarkupSize(MarkupSize)
     case export, saveAs
 
     /// 正在編輯文字時，這個指令要交給文字欄位的動作。
@@ -75,6 +76,10 @@ extension AppState {
         case .rotateRight: rotate(1)
         case .setCropRatio(let ratio): setCropRatio(ratio)
         case .resetCrop: resetCrop()
+        case .setMarkupTool(let tool): setMarkupTool(tool)
+        case .deleteMarkup: deleteMarkup()
+        case .setMarkupColor(let color): setMarkupColor(color)
+        case .setMarkupSize(let size): setMarkupSize(size)
         // 按住不放不會一直產生新檔。
         case .export: if !isKeyRepeat { exportCurrent() }
         case .saveAs: if !isKeyRepeat { saveCurrentAs() }

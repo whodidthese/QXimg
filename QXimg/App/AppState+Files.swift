@@ -208,9 +208,9 @@ extension AppState {
 
     // MARK: 復原與重做（編輯的步驟在 `AppState+Edit.swift` 登記）
 
-    /// 檔案操作與編輯在同一個順序裡。拖曳裁切框的途中，兩者都只是取消這一次拖曳。
-    func undoChange() { if cropDragStart != nil { cancelCropDrag() } else { undoManager.undo() } }
-    func redoChange() { if cropDragStart != nil { cancelCropDrag() } else { undoManager.redo() } }
+    /// 檔案操作與編輯在同一個順序裡。拖曳裁切框或標記的途中，兩者都只是取消這一次拖曳。
+    func undoChange() { if isDraggingEdit { cancelEditDrag() } else { undoManager.undo() } }
+    func redoChange() { if isDraggingEdit { cancelEditDrag() } else { undoManager.redo() } }
 
     func register(_ change: FileChange) {
         // UndoManager 不會留住對象。

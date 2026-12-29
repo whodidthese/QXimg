@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 右側的面板：裁切、旋轉、輸出尺寸、格式與匯出。
+/// 右側的面板：裁切、旋轉、標記（`MarkupSection.swift`）、輸出尺寸、格式與匯出。
 struct EditPanel: View {
     @Environment(AppState.self) private var app
 
@@ -14,6 +14,7 @@ struct EditPanel: View {
                     VStack(alignment: .leading, spacing: 20) {
                         CropSection()
                         RotateSection()
+                        MarkupSection()
                         SizeSection(settings: app.editSettings)
                         FormatSection(settings: app.editSettings)
                     }
@@ -34,7 +35,7 @@ struct EditPanel: View {
     }
 }
 
-private struct PanelSection<Content: View>: View {
+struct PanelSection<Content: View>: View {
     let title: LocalizedStringKey
     @ViewBuilder var content: Content
 

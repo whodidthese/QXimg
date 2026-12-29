@@ -1,6 +1,6 @@
 import AppKit
 
-/// 一步可以復原的編輯：拖曳裁切框、換比例、重設或旋轉。
+/// 一步可以復原的編輯：拖曳裁切框、換比例、重設、旋轉，或標記的一次變動。
 ///
 /// 每一步是 `AppState.undoManager` 裡一個獨立的對象，換圖時才能只移除它們，檔案操作的紀錄與先後不變。
 @MainActor
@@ -54,6 +54,7 @@ extension AppState {
         guard visible != isEditPanelVisible else { return }
         if visible { leaveGrid() }
         isEditPanelVisible = visible
+        markupTool = .select
         if visible { animation?.pause() }
         startEditing()
         canvas?.setEdit(edit)
@@ -64,17 +65,20 @@ extension AppState {
     /// 換了一張圖、開關面板，或沒有圖片可以顯示：丟掉之前的編輯，從頭開始。呼叫的人負責通知畫布。
     func startEditing() {
         cropDragStart = nil
+        markupDrag = nil
         for step in editSteps { undoManager.removeAllActions(withTarget: step) }
         editSteps = []
         let turns = pendingTurns
         pendingTurns = 0
         guard isEditPanelVisible, let displayed else {
             edit = nil
+            syncMarkupSelection()
             exportInput = nil
             return
         }
         let new = EditState(imageSize: displayed.image.pixelSize, ratio: cropRatio)
         edit = new
+        syncMarkupSelection()
         if exportInput?.item != displayed.item { exportInput = nil }
         loadExportInput()
         // 圖還沒出來時按的旋轉。正在切換而畫面仍是舊圖時，留給新的那一張。
@@ -87,17 +91,18 @@ extension AppState {
     }
 
     /// 目前這張已經在畫面上，可以調整。
-    private var editable: EditState? { displayed?.item == current ? edit : nil }
+    var editable: EditState? { displayed?.item == current ? edit : nil }
 
     private func apply(_ new: EditState) {
         edit = new
+        syncMarkupSelection()
         // 旋轉會把 4:3 換成 3:4，記住的比例跟著走。
         cropRatio = new.ratio
         canvas?.setEdit(new)
     }
 
     /// 換成新的內容並記一步復原。沒有改變就不記。
-    private func change(to new: EditState, from old: EditState) {
+    func change(to new: EditState, from old: EditState) {
         if edit != new { apply(new) }
         record(from: old, to: new)
     }
@@ -133,9 +138,18 @@ extension AppState {
 
     // MARK: 調整
 
+    /// 正在拖裁切框或標記。這時候其他的調整都不作用。
+    var isDraggingEdit: Bool { cropDragStart != nil || markupDrag != nil }
+
+    /// 取消進行中的拖曳，回到按下之前。
+    func cancelEditDrag() {
+        cancelCropDrag()
+        cancelMarkupDrag()
+    }
+
     /// `turns` 是順時針轉幾個 90 度。面板沒開時先打開。
     func rotate(_ turns: Int) {
-        guard current != nil, failure == nil, cropDragStart == nil else { return }
+        guard current != nil, failure == nil, !isDraggingEdit else { return }
         setEditPanel(true)
         guard let edit = editable else {
             pendingTurns += turns
@@ -145,12 +159,12 @@ extension AppState {
     }
 
     func setCropRatio(_ ratio: CropRatio) {
-        guard let edit = editable, cropDragStart == nil else { return }
+        guard let edit = editable, !isDraggingEdit else { return }
         change(to: edit.with(ratio: ratio), from: edit)
     }
 
     func resetCrop() {
-        guard let edit = editable, cropDragStart == nil else { return }
+        guard let edit = editable, !isDraggingEdit else { return }
         change(to: edit.reset(), from: edit)
     }
 

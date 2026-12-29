@@ -18,6 +18,8 @@ protocol ImageCanvas: AnyObject {
     func setEdit(_ edit: EditState?)
     /// 進行中的裁切拖曳結束或取消了。
     func stopCropDrag()
+    /// 標記的工具、選取，或正在拖的那一個（`AppState.markupDrag`）改變了。
+    func markupChanged()
 }
 
 /// 縮圖網格。由 `Views/GridView.swift` 實作。
@@ -33,7 +35,7 @@ protocol ImageGrid: AnyObject {
 /// App 的全部狀態與操作。畫面只讀這裡的值、呼叫這裡的方法。
 ///
 /// 檔案操作在 `AppState+Files.swift`，工作空間與側邊面板在 `AppState+Workspace.swift`，網格在 `AppState+Grid.swift`，
-/// 編輯與匯出在 `AppState+Edit.swift`。
+/// 編輯與匯出在 `AppState+Edit.swift`，標記的操作在 `AppState+Markup.swift`。
 @MainActor
 @Observable
 final class AppState {
@@ -125,7 +127,7 @@ final class AppState {
     // MARK: 編輯與匯出（`AppState+Edit.swift`）
 
     var isEditPanelVisible = false
-    /// 畫面上這張圖的旋轉與裁切框。面板關著或沒有圖片時是 `nil`。
+    /// 畫面上這張圖的旋轉、裁切框與標記。面板關著或沒有圖片時是 `nil`。
     var edit: EditState?
     let editSettings = EditSettings(defaults: AppEnvironment.defaults)
     var exportInput: ExportInput?
@@ -146,6 +148,13 @@ final class AppState {
     /// 對話框不會留住它的 delegate。
     @ObservationIgnored let saveNaming = SavePanelNaming()
     @ObservationIgnored var cleanTask: Task<Void, Never>?
+
+    // MARK: 標記（`AppState+Markup.swift`）
+
+    var markupTool = MarkupToolChoice.select
+    var markupSelection: MarkupSelection?
+    let markupSettings = MarkupSettings(defaults: AppEnvironment.defaults)
+    @ObservationIgnored var markupDrag: MarkupDrag?
 
     // MARK: 可替換的外部動作（自我測試不可以動到使用者的剪貼簿、焦點與對話框）
 
@@ -534,7 +543,10 @@ final class AppState {
             if isGridVisible { pauseAnimationForGrid() }
             if isEditPanelVisible { animation?.pause() }
         }
-        if keepsEdit { loadExportInput() } else { startEditing() }
+        if keepsEdit {
+            cancelEditDrag()
+            loadExportInput()
+        } else { startEditing() }
         canvas?.show(image.image, pixelSize: image.pixelSize, zoom: keepsZoom && isSameSize ? zoom : .fit, edit: edit)
     }
 

@@ -3,7 +3,7 @@
 > 狀態：Active。各節是現況。
 > 權威範圍：`QXimg/Editing` 的型別、簽名、用法與容易用錯的地方，`EditSettings`，以及它們怎麼接到 `AppState`、畫布與編輯面板。行為的規則在 [編輯規格](../contracts/edit-spec.md)；把檔案寫進資料夾在 [工作空間與保存的程式介面](workspace-internals.md)。
 
-什麼時候讀：碰裁切、旋轉、匯出，或要從原檔產生新的圖檔之前。標記（`Editing/Markup`）的型別與畫法在 [標記的程式介面](markup.md)。
+什麼時候讀：碰裁切、旋轉、匯出，或要從原檔產生新的圖檔之前。標記（`Editing/Markup`）的型別、畫法與畫布上的操作在 [標記的程式介面](markup.md)。
 
 | 檔案 | 內容 |
 | --- | --- |
@@ -133,9 +133,9 @@ settings.exportSettings                                             // 交給 Ex
 
 ### 復原
 
-- 換比例、重設、旋轉與一次拖曳各是一個 `EditStep`（前後兩個 `EditState`），登記在 `AppState.undoManager`，和 `FileChange` 同一個順序。
+- 換比例、重設、旋轉、一次拖曳與標記的每一次變動各是一個 `EditStep`（前後兩個 `EditState`），登記在 `AppState.undoManager`，和 `FileChange` 同一個順序。
 - `UndoManager` 不會留住對象，所以另外放在 `editSteps`。`startEditing()` 對每一個呼叫 `removeAllActions(withTarget:)`，復原與重做兩邊的編輯都會消失，檔案操作的先後不變，也不會留下按了沒反應的空步驟。
-- 拖曳途中 `edit` 一直在變，但只在放開時記一步。Esc、⌘Z 與 ⇧⌘Z 在拖曳途中都只取消這一次拖曳。
+- 拖裁切框的途中 `edit` 一直在變，但只在放開時記一步（標記的拖曳放開才改 `edit`）。Esc、⌘Z 與 ⇧⌘Z 在拖曳途中都只取消這一次拖曳。
 - 拖曳途中面板只重算顯示尺寸的小檢視（`CropSizeText` 等）。讀 `edit` 的檢視要小，不要讓整個面板跟著重算。
 
 ### 畫布
@@ -144,7 +144,7 @@ settings.exportSettings                                             // 交給 Ex
 - **旋轉**是 `ImageLayer` 的 `affineTransform`，像素不動；文件 view 的大小與交給 `CanvasGeometry` 的 `pixelSize` 都是轉過的，倍率、置中與邊界不用另外處理。畫面中心跟著同一個圖片位置轉。換成完整解析度只換 `contents`，轉換不變。
 - **裁切框**是 `CropOverlayView`：蓋在捲動區上、不參與點擊，全部是沒有隱含動畫的單色 `CALayer`，位置由 `CropOverlayGeometry` 算。變暗的範圍只算到畫布邊緣，倍率很高時才不會有幾十萬點寬的圖層。
 - 「符合視窗」的留白是 `CanvasGeometry.fitMargin`，`edit` 不是 `nil` 時才是 20。
-- 滑鼠按下時先問 `cropDrag(at:)`，`nil` 才平移。框就是整張圖時沒有地方可以移動，在框內拖曳是平移。
+- 滑鼠按下時先看標記，再問 `cropDrag(at:)`，`nil` 才平移。框就是整張圖時沒有地方可以移動，在框內拖曳是平移。
 - 拖曳的位移用圖片的像素算，不是畫面的點，所以拖到一半捲動或縮放也對得上。
 
 ### 匯出

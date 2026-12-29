@@ -124,7 +124,8 @@ extension AppState {
         case .zoomOut: if let smaller = GridSize(rawValue: gridSize.rawValue - 1) { gridSize = smaller }
         // 只作用在單張畫面。
         case .fit, .actualSize, .doubleSize, .togglePlayback, .previousFrame, .nextFrame, .toggleInfo,
-             .export, .saveAs, .setCropRatio, .resetCrop: break
+             .export, .saveAs, .setCropRatio, .resetCrop,
+             .setMarkupTool, .deleteMarkup, .setMarkupColor, .setMarkupSize: break
         default: return false
         }
         return true

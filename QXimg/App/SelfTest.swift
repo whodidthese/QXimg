@@ -102,10 +102,10 @@ enum SelfTest {
     }
 
     /// 送出滑鼠事件給那個位置最上層的檢視，浮在上面的東西擋住畫布的話就會測出來。
-    static func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1, time: Double = 0) {
+    static func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1, time: Double = 0, modifiers: NSEvent.ModifierFlags = []) {
         let location = canvas.convert(point, to: nil)
         guard let window, let event = NSEvent.mouseEvent(
-            with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + time,
+            with: type, location: location, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime + time,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1),
             let root = window.contentView?.superview else { return }
         // 按下之後的事件都送給收到按下的那個檢視。
@@ -179,6 +179,7 @@ enum SelfTest {
         await testInterface(samples, work)
         await testWorkspaceFeatures(samples, work)
         await testEditing(samples, work)
+        await testMarkup(samples, work)
         await testSettings(samples, work)
         check("不出現空白：整個過程圖層內容沒有被清掉過", canvas.blankCount == 0, "\(canvas.blankCount)")
         await exportBeforeQuitting(samples, work)

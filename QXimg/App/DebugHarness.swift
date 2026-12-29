@@ -32,7 +32,8 @@ import ImageIO
 /// - `--grid small|medium|large`、`--select <從 0 起算的位置，逗號分隔>`：進入網格並選取
 /// - `--edit on`：打開編輯面板。接著依序套用：
 ///   `--rotate <順時針轉幾次，可以是負的>`、`--crop-ratio free|original|1:1|3:4|4:3|9:16|16:9`、
-///   `--crop <x>,<y>,<寬>,<高>`（像素，只用在自由比例）、`--crop-drag on`（停在正在拖曳的樣子）
+///   `--crop <x>,<y>,<寬>,<高>`（像素，只用在自由比例）、`--crop-drag on`（停在正在拖曳的樣子）、
+///   `--markups on`（每種標記各一個，見 `MarkupSamples`）、`--markup-tool <工具>`、`--markup-select <從 0 起算第幾個>`
 /// - `--long-side <像素>`、`--percent <1 到 100>`、`--format jpeg|png|heic|avif|tiff`、`--quality <1 到 100>`：輸出設定
 /// - `--export on`：匯出目前這張。會真的寫進 `--workspace` 的資料夾或原圖旁
 /// - `--settings on|restart`：打開設定視窗，截圖改拍它；`restart` 是改了語言、出現「重新啟動」說明的樣子
@@ -276,6 +277,13 @@ enum DebugHarness {
                 app.dragCrop(drag, by: CGSize(width: x, height: y))
                 app.endCropDrag()
             }
+        }
+        if value("--markups") != nil, let edit = app.edit {
+            app.change(to: MarkupSamples.all(in: edit.canvasSize).reduce(edit) { $0.adding($1) }, from: edit)
+        }
+        if let tool = value("--markup-tool").flatMap(MarkupToolChoice.init) { app.setMarkupTool(tool) }
+        if let index = value("--markup-select").flatMap(Int.init), let markups = app.edit?.markups, markups.indices.contains(index) {
+            app.selectMarkup(markups[index])
         }
         if value("--crop-drag") != nil, let view = UIBench.findCanvas(), let frame = view.cropGeometry?.frame, let window = view.window,
            let event = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil),

@@ -25,7 +25,7 @@
 | `Scripts/bench.sh ui` | 在真正的視窗裡量測切換、開檔、記憶體與主執行緒停頓，約 1 分鐘 | 印出摘要；原始數字在 `build/bench/ui.json` |
 | `Scripts/bench.sh panel` | 和 `ui` 相同的項目，但側邊面板開著 | 原始數字在 `build/bench/panel.json` |
 | `Scripts/bench.sh workspace` | 加入 200 MB 的檔案、1 萬張的網格、1000 個檔案的工作空間分頁，約 2 分鐘 | 原始數字在 `build/bench/workspace.json` |
-| `Scripts/bench.sh edit` | 拖曳裁切框、旋轉與匯出，約半分鐘 | 原始數字在 `build/bench/edit.json` |
+| `Scripts/bench.sh edit` | 拖曳裁切框、旋轉、匯出與標記（K1 到 K3），約 1 分半鐘 | 原始數字在 `build/bench/edit.json` |
 | `Scripts/bench.sh export` | `large/` 的每張圖輸出成各種格式的時間與記憶體，加上標記的 K4 與計算時間，約 1 分鐘 | 印出表格；原始數字在 `build/bench/export.json` |
 | `Scripts/check-strings.sh` | 檢查四種語言的翻譯有沒有缺漏 | 每個目錄都是「0 個問題」 |
 | `swift Scripts/make-icon.swift` | 重新產生 App Icon（見「App Icon」） | 印出寫入的張數；圖要自己打開看 |
@@ -62,6 +62,7 @@
 | `--add on` | 把目前這張或選取的加入工作空間，會真的寫進 `--workspace` 的資料夾 |
 | `--edit on` | 打開編輯面板 |
 | `--crop-ratio <比例>`、`--rotate <次數>`、`--crop <x>,<y>,<寬>,<高>`、`--crop-drag on` | 先轉、再換比例、再擺裁切框（像素，只用在自由比例）；停在正在拖曳的樣子。要搭配 `--edit on` |
+| `--markups on`、`--markup-tool <工具>`、`--markup-select <第幾個>` | 每種標記各放一個（`App/MarkupSamples.swift`）、選工具、選取（從 0 起算）。要搭配 `--edit on` |
 | `--long-side <像素>`、`--percent <數字>`、`--format <格式>`、`--quality <數字>` | 輸出設定，要搭配 `--edit on` |
 | `--export on` | 匯出目前這張，會真的寫進 `--workspace` 的資料夾或原圖旁 |
 | `--then-open <路徑>` | 開檔之後再開一次，用來拍不支援的檔案的訊息 |
@@ -98,6 +99,7 @@
 | `ImageExporterTests` | 輸出的像素逐點比對、方向、中繼資料、色彩、透明度、縮小、動畫格、單邊上限、錯誤與取消。測試圖大多在測試裡產生 |
 | `MarkupTests` | 標記的大小表、建立、Shift、手繪的精簡與平滑、旋轉、點擊判定、控制點、移動與調整、文字的外框 |
 | `MarkupExportTests` | 標記輸出後的像素：沒蓋到的不變、裁切、方向、馬賽克的平均、顏色與透明度、畫面與輸出一致、PNG 資料、馬賽克的預覽 |
+| `MarkupInterfaceTests` | 標記的工具與按鍵、樣式的保存、選取的外框與控制點 |
 | `LanguageSettingsTests` | 系統的語言代碼對應到四種語言之一、語言設定的讀寫；重新啟動的小程序會等舊的程序結束、參數原封不動 |
 | `StoreTests` | `HistoryStore`（去重、上限、合併寫入、壞掉的檔案）、`WorkspaceSettings` 與 `EditSettings` |
 
@@ -110,12 +112,13 @@
 
 ## 自我測試
 
-`Scripts/selftest.sh`。檢視的部分在 `App/SelfTest.swift`，側邊面板、加入工作空間、歷史與網格在 `App/SelfTest+Workspace.swift`，編輯、匯出、另存與暫存檔的清理在 `App/SelfTest+Edit.swift`，設定視窗、全螢幕的外觀與面板控制項的寬度在 `App/SelfTest+Settings.swift`。
+`Scripts/selftest.sh`。檢視的部分在 `App/SelfTest.swift`，側邊面板、加入工作空間、歷史與網格在 `App/SelfTest+Workspace.swift`，編輯、匯出、另存與暫存檔的清理在 `App/SelfTest+Edit.swift`，標記在 `App/SelfTest+Markup.swift`，設定視窗、全螢幕的外觀與面板控制項的寬度在 `App/SelfTest+Settings.swift`。
 
 - 滑鼠用合成的 `NSEvent` 直接交給檢視，按鍵用 `press`，往外拖用 `app.startDrag` 攔下，選資料夾用 `app.chooseFolder`、儲存對話框用 `app.runSavePanel` 代替，「一天以前」用 `app.currentDate` 換掉現在的時間。
-- 還原「加入」會把複本丟進垃圾桶。App 丟進垃圾桶的每一個檔案都經過 `app.didTrash` 記下位置，全部測完後逐一刪掉。**途中強制結束 App 會留下它們**，檔名是 `a1-`、`m2-`、`g07-` 之類的開頭加 8 個十六進位字元（編輯的是 `e1-`、`f1-`、`s1-`、`u1-` 等），以及一個 `.qximg-<UUID>`。
+- 還原「加入」會把複本丟進垃圾桶。App 丟進垃圾桶的每一個檔案都經過 `app.didTrash` 記下位置，全部測完後逐一刪掉。**途中強制結束 App 會留下它們**，檔名是 `a1-`、`m2-`、`g07-` 之類的開頭加 8 個十六進位字元（編輯的是 `e1-`、`f1-`、`s1-`、`u1-` 等，標記的是 `m1-`、`p-`、`r1-`），以及一個 `.qximg-<UUID>`。
 - App 在背景時系統一律回答沒有主要視窗。「設定視窗在最前面」是把 `app.keyWindow` 換成替身；⌘W 分成選單項目與 `performClose` 兩段檢查。
 - 設定視窗與面板標題的選單是 SwiftUI 畫的，用真的滑鼠事件點，選單打開後由 `MenuSpy` 記下內容再關掉。測試期間畫面上會閃一下選單。
+- 標記的畫面和輸出逐點比對：`cacheDisplay` 截畫布，另外用 `CARenderer` 合成一次，後者才看得出馬賽克的最近點放大。沒有 Metal 時略過後者，在輸出裡記一行。
 - 最後一步是在設定視窗還開著時關閉主視窗，App 要自己結束；30 秒內沒有結束算失敗。
 - App 結束後，腳本會檢查結束前才記的一筆歷史有寫進檔案，以及結束前才按的匯出有完整寫完、沒有留下暫存檔。
 - 全螢幕的行為用通知模擬，不真的進入全螢幕。

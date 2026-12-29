@@ -29,6 +29,11 @@ enum KeyShortcuts {
         }
         guard accepts(event) else { return false }
         if app.isGridVisible { return handleInGrid(event, extends: modifiers.contains(.shift)) }
+        // 按著 Shift 畫到一半也可以取消。
+        if event.keyCode == Key.escape, app.isDraggingEdit {
+            app.cancelEditDrag()
+            return true
+        }
         let shift = modifiers.contains(.shift)
         let command: AppCommand
         switch event.keyCode {
@@ -47,13 +52,17 @@ enum KeyShortcuts {
         case Key.period: command = .nextFrame
         case Key.return, Key.keypadEnter: command = .rename
         case Key.g: command = .toggleGrid
-        case Key.escape where app.cropDragStart != nil:
-            app.cancelCropDrag()
+        // 一次一步：按住不放不會一路做到離開全螢幕。
+        case Key.escape: return event.isARepeat && app.isEditPanelVisible || app.escapeMarkup()
+        // 沒有選取時不攔下來。
+        case Key.delete where app.markupSelection != nil, Key.forwardDelete where app.markupSelection != nil: command = .deleteMarkup
+        default:
+            guard app.isEditPanelVisible, let tool = MarkupToolChoice.pressed(event.keyCode) else { return false }
+            if !event.isARepeat { app.perform(.setMarkupTool(tool)) }
             return true
-        default: return false
         }
         // 按住不放時，只有切換、縮放與換格要重複。
-        if event.isARepeat, [.togglePlayback, .rename, .toggleGrid].contains(command) { return true }
+        if event.isARepeat, [.togglePlayback, .rename, .toggleGrid, .deleteMarkup].contains(command) { return true }
         app.perform(command)
         return true
     }
@@ -110,6 +119,7 @@ enum KeyShortcuts {
     enum Key {
         static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
         static let g: UInt16 = 5, escape: UInt16 = 53
+        static let delete: UInt16 = 51, forwardDelete: UInt16 = 117
         static let home: UInt16 = 115, end: UInt16 = 119
         static let zero: UInt16 = 29, one: UInt16 = 18, two: UInt16 = 19
         static let equal: UInt16 = 24, minus: UInt16 = 27
