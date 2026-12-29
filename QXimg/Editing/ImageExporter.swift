@@ -17,6 +17,16 @@ enum ImageExporter {
         try save(data, to: url)
     }
 
+    /// 在背景照 `plan` 處理，回傳 PNG 的資料，不寫檔。尺寸、裁切與標記和 `write` 相同，不管 `plan` 原本是哪一種格式。
+    ///
+    /// 錯誤和 `write` 相同，只是沒有寫入的部分。
+    @concurrent static func pngData(_ plan: ExportPlan, from path: String, frame: Int? = nil) async throws -> Data {
+        try Task.checkCancellation()
+        var plan = plan
+        plan.format = .png
+        return try autoreleasepool { try encode(plan, path: path, frame: frame) }
+    }
+
     /// 沒有指定第幾格時用哪一格，和 `ImageDecoder.decode` 相同。
     static func defaultFrame(of source: CGImageSource) -> Int {
         AnimationInfo(source: source).isAnimated ? 0 : CGImageSourceGetPrimaryImageIndex(source)
@@ -39,12 +49,16 @@ enum ImageExporter {
         guard size == plan.imageSize else { throw FileOperationError.sourceChanged }
 
         let transform = PixelTransform(orientation: ImageDecoder.orientation(in: properties), rotation: plan.rotation)
-        let bitmap = try pixels(of: source, at: index, plan: plan, transform: transform)
+        let part = try pixels(of: source, at: index, plan: plan, transform: transform)
+        let bitmap = part.bitmap
         let image: CGImage
         do {
             try Task.checkCancellation()
             // 先鋪白再縮小，結果和反過來相同，但不用處理透明度。
             if !plan.format.supportsAlpha { try bitmap.flattenOntoWhite() }
+            try addMarkups(to: part, plan, transform)
+            bitmap.crop(to: CropRect(x: part.crop.x - part.region.x, y: part.crop.y - part.region.y,
+                                     width: part.crop.width, height: part.crop.height))
             try bitmap.scale(to: transform.rotation.swapsSides ? plan.outputSize.swapped : plan.outputSize)
             try Task.checkCancellation()
             try bitmap.apply(transform)
@@ -65,11 +79,25 @@ enum ImageExporter {
         return data as Data
     }
 
+    /// 解出來的一塊，方向還沒套用。座標都是儲存的像素。
+    private struct Part {
+        let bitmap: Bitmap
+        /// 儲存的整張圖。
+        let stored: PixelSize
+        /// 要輸出的範圍。
+        let crop: CropRect
+        /// `bitmap` 涵蓋的範圍：`crop`，加上被它切到的馬賽克格子（要整格才能算平均）。
+        let region: CropRect
+        let mosaics: [MosaicCells]
+        /// 馬賽克以外的標記，照上下順序。
+        let markups: [Markup]
+    }
+
     /// 解出要用的那一塊，方向還沒套用。
     ///
     /// 動畫圖也用 `CGImageSourceCreateImageAtIndex`：它給的是合成好的整格。`AnimationDecoder` 走縮圖功能，
     /// 半透明的像素會變成預乘的，單邊也有上限。
-    private static func pixels(of source: CGImageSource, at index: Int, plan: ExportPlan, transform: PixelTransform) throws -> Bitmap {
+    private static func pixels(of source: CGImageSource, at index: Int, plan: ExportPlan, transform: PixelTransform) throws -> Part {
         guard let image = CGImageSourceCreateImageAtIndex(source, index, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             throw ExportError.cannotDecode
         }
@@ -86,16 +114,46 @@ enum ImageExporter {
                                 height: max(1, min(image.height - top, Int(Double(part.height) * scaleY))))
             }
         }
-        guard let cropped = image.cropping(to: part.cgRect), cropped.width == part.width, cropped.height == part.height else {
+
+        let stored = PixelSize(width: image.width, height: image.height)
+        var markups = plan.markups
+        if stored != expected {
+            let (x, y) = transform.rotation.swapsSides ? (scaleY, scaleX) : (scaleX, scaleY)
+            markups = markups.map { $0.scaled(x: x, y: y) }
+        }
+        let mosaics = markups.compactMap { markup -> MosaicCells? in
+            guard case .mosaic(let rect) = markup.shape else { return nil }
+            let cells = MosaicGrid(rect: rect, canvas: plan.imageSize).stored(transform, stored: stored).touching(part)
+            return cells.isEmpty ? nil : cells
+        }
+        markups.removeAll { $0.tool == .mosaic }
+        let region = mosaics.reduce(part) { $0.union($1.bounds) }
+
+        guard let cropped = image.cropping(to: region.cgRect), cropped.width == region.width, cropped.height == region.height else {
             throw ExportError.cannotDecode
         }
         do {
             // HEIC 與 AVIF 存成灰階加透明度時寫得出來，但系統讀不回來（macOS 27 實測）。
-            return try Bitmap(cropped, bitsPerComponent: image.bitsPerComponent > 8 && plan.format.keeps16Bits ? 16 : 8,
-                              allowsGrayAlpha: !plan.format.hasQuality || !plan.format.supportsAlpha)
+            let bitmap = try Bitmap(cropped, bitsPerComponent: image.bitsPerComponent > 8 && plan.format.keeps16Bits ? 16 : 8,
+                                    allowsGrayAlpha: !plan.format.hasQuality || !plan.format.supportsAlpha,
+                                    allowsMarkup: !markups.isEmpty)
+            return Part(bitmap: bitmap, stored: stored, crop: part, region: region, mosaics: mosaics, markups: markups)
         } catch is Bitmap.Failure {
             throw ExportError.cannotDecode
         }
+    }
+
+    /// 馬賽克從原圖算，全部算好才填；其他標記疊在上面。
+    private static func addMarkups(to part: Part, _ plan: ExportPlan, _ transform: PixelTransform) throws {
+        let mosaics = part.mosaics.map { $0.offset(x: -part.region.x, y: -part.region.y) }
+        let averages = mosaics.map(part.bitmap.averages)
+        for (cells, averages) in zip(mosaics, averages) { part.bitmap.fill(cells, with: averages) }
+        guard !part.markups.isEmpty else { return }
+        try Task.checkCancellation()
+        let canvas = transform.rotation.swapsSides ? part.stored.swapped : part.stored
+        try part.bitmap.draw(part.markups, canvas: canvas, imageSize: plan.imageSize,
+                             visible: transform.canvasRect(of: part.crop, stored: part.stored),
+                             transform: transform, origin: (part.region.x, part.region.y))
     }
 
     /// 只列出要寫的。**不要把來源的屬性傳進來**，裡面有拍攝資訊與位置。

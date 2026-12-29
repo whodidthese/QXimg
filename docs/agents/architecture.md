@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | `QXimg/Imaging` | 格式判斷、解碼、中繼資料、快取與預載、動畫格、畫布的幾何計算 | Foundation、CoreGraphics、ImageIO、UniformTypeIdentifiers |
 | `QXimg/Files` | 列資料夾、解析開檔要求、清單比對、監看資料夾、命名、改名、垃圾桶、複製與搬移進資料夾、資料夾瀏覽、重新啟動用的小程序 | Foundation |
-| `QXimg/Editing` | 裁切與旋轉的計算、裁切框的樣子、輸出的預告、算圖與編碼 | `Imaging`、`Files`（檔名與錯誤型別）、Foundation、CoreGraphics、ImageIO、Accelerate |
+| `QXimg/Editing` | 裁切與旋轉的計算、裁切框的樣子、標記的資料與畫法、輸出的預告、算圖與編碼 | `Imaging`、`Files`（檔名與錯誤型別）、Foundation、CoreGraphics、CoreText、ImageIO、Accelerate |
 | `QXimg/Stores` | 歷史、工作空間設定、輸出設定與介面語言的保存 | `Files`、`Editing`、Foundation、Observation |
 | `QXimg/Layout` | 網格與面板加寬視窗的幾何計算。純函式 | CoreGraphics |
 | `QXimg/App` | `AppState`（唯一的狀態來源）、視窗、快捷鍵、除錯工具 | 上面五層 |
@@ -248,7 +248,7 @@ FileOperations.trash(_: URL) async throws -> TrashedFile                   // �
 
 ## 編輯與輸出
 
-`QXimg/Editing`。編輯內容是一個值（`EditState`），每個操作都是純函式；`ExportPlan` 算出實際的寬高、格式與檔名；`ImageExporter` 從原檔重新解碼並編碼，由 `NewFile` 放進資料夾。輸出不使用 `ImageDecoder` 與快取的影像，它們會縮小、會變成預乘。面板是 `Views/EditPanel.swift`。簽名、介面怎麼接與容易用錯的地方在 [編輯與輸出的程式介面](editing.md)。
+`QXimg/Editing`。編輯內容是一個值（`EditState`），每個操作都是純函式；`ExportPlan` 算出實際的寬高、格式與檔名；`ImageExporter` 從原檔重新解碼並編碼，由 `NewFile` 放進資料夾。輸出不使用 `ImageDecoder` 與快取的影像，它們會縮小、會變成預乘。面板是 `Views/EditPanel.swift`。簽名、介面怎麼接與容易用錯的地方在 [編輯與輸出的程式介面](editing.md)。標記在 `Editing/Markup`，是 `EditState` 裡的一份清單，畫面與輸出用同一份畫法（`MarkupDrawing`），還沒有接到 `AppState` 與畫布，見 [標記的程式介面](markup.md)。
 
 ## 工作空間與保存
 

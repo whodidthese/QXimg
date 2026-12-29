@@ -9,27 +9,30 @@ import Foundation
 final class Bitmap {
     enum Failure: Error { case unsupported, outOfMemory }
 
-    private var buffer: vImage_Buffer
+    private(set) var buffer: vImage_Buffer
     /// 灰階 1、灰階加透明度 2、RGB（含透明度或填充）4。
-    private var components: Int
-    private let bitsPerComponent: Int
-    private var alpha: CGImageAlphaInfo
-    private let colorSpace: CGColorSpace
+    private(set) var components: Int
+    let bitsPerComponent: Int
+    private(set) var alpha: CGImageAlphaInfo
+    let colorSpace: CGColorSpace
 
     var size: PixelSize { PixelSize(width: Int(buffer.width), height: Int(buffer.height)) }
     var hasAlpha: Bool { alpha == .last || alpha == .premultipliedLast }
-    private var bytesPerPixel: Int { components * bitsPerComponent / 8 }
+    var bytesPerPixel: Int { components * bitsPerComponent / 8 }
 
     /// 解壓 `image`。RGB 與灰階保留原本的色彩空間，其他的（CMYK、索引色、Lab、延伸範圍）轉成 sRGB。
     ///
-    /// - Parameter allowsGrayAlpha: `false` 時，灰階加透明度的圖也轉成 sRGB。
-    init(_ image: CGImage, bitsPerComponent: Int, allowsGrayAlpha: Bool = true) throws {
+    /// - Parameters:
+    ///   - allowsGrayAlpha: `false` 時，灰階加透明度的圖也轉成 sRGB。
+    ///   - allowsMarkup: `true` 時，畫不了彩色的（灰階、只能讀的描述檔）也轉成 sRGB，之後才能用 `draw`。
+    init(_ image: CGImage, bitsPerComponent: Int, allowsGrayAlpha: Bool = true, allowsMarkup: Bool = false) throws {
         self.bitsPerComponent = bitsPerComponent
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
         // ImageIO 對沒有描述檔的圖已經給 sRGB 或灰階 Gamma 2.2。
         let isOpaque = [.none, .noneSkipLast, .noneSkipFirst].contains(image.alphaInfo)
         if let space = image.colorSpace, space.model == .rgb || space.model == .monochrome && (isOpaque || allowsGrayAlpha),
-           space.copyICCData() != nil, !CGColorSpaceUsesExtendedRange(space) {
+           space.copyICCData() != nil, !CGColorSpaceUsesExtendedRange(space),
+           !allowsMarkup || space.model == .rgb && space.supportsOutput {
             colorSpace = space
         } else {
             colorSpace = sRGB
@@ -61,6 +64,23 @@ final class Bitmap {
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     }
 
+    /// 和 `other` 存法相同的一小塊，用在馬賽克的預覽。`values` 一個一個像素依序。
+    init(like other: Bitmap, width: Int, height: Int, _ values: [UInt16]) throws {
+        (components, bitsPerComponent, alpha, colorSpace) = (other.components, other.bitsPerComponent, other.alpha, other.colorSpace)
+        buffer = try Self.allocate(width, height, bytesPerPixel: other.bytesPerPixel)
+        for y in 0..<height {
+            let row = buffer.data + y * buffer.rowBytes
+            for x in 0..<(width * components) {
+                let value = values[y * width * components + x]
+                if bitsPerComponent == 8 {
+                    row.storeBytes(of: UInt8(value), toByteOffset: x, as: UInt8.self)
+                } else {
+                    row.storeBytes(of: value, toByteOffset: 2 * x, as: UInt16.self)
+                }
+            }
+        }
+    }
+
     deinit { free(buffer.data) }
 
     // MARK: 處理
@@ -88,6 +108,16 @@ final class Bitmap {
             return kvImageNoError
         }
         alpha = .none
+    }
+
+    /// 只留下一塊。在原本的記憶體裡搬動，不另外配置。
+    func crop(to rect: CropRect) {
+        guard rect.size != size else { return }
+        for y in 0..<rect.height {
+            memmove(buffer.data + y * buffer.rowBytes, buffer.data + (rect.y + y) * buffer.rowBytes + rect.x * bytesPerPixel, rect.width * bytesPerPixel)
+        }
+        buffer.width = vImagePixelCount(rect.width)
+        buffer.height = vImagePixelCount(rect.height)
     }
 
     /// 用 Lanczos 取樣縮放。
@@ -250,7 +280,7 @@ final class Bitmap {
         return buffer
     }
 
-    private static func bitmapInfo(_ bits: Int, _ alpha: CGImageAlphaInfo) -> CGBitmapInfo {
+    static func bitmapInfo(_ bits: Int, _ alpha: CGImageAlphaInfo) -> CGBitmapInfo {
         CGBitmapInfo(rawValue: alpha.rawValue | (bits == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0))
     }
 

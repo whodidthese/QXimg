@@ -3,7 +3,7 @@
 > 狀態：Active。各節是現況。
 > 權威範圍：`QXimg/Editing` 的型別、簽名、用法與容易用錯的地方，`EditSettings`，以及它們怎麼接到 `AppState`、畫布與編輯面板。行為的規則在 [編輯規格](../contracts/edit-spec.md)；把檔案寫進資料夾在 [工作空間與保存的程式介面](workspace-internals.md)。
 
-什麼時候讀：碰裁切、旋轉、匯出，或要從原檔產生新的圖檔之前。
+什麼時候讀：碰裁切、旋轉、匯出，或要從原檔產生新的圖檔之前。標記（`Editing/Markup`）的型別與畫法在 [標記的程式介面](markup.md)。
 
 | 檔案 | 內容 |
 | --- | --- |
@@ -13,8 +13,9 @@
 | `OutputFormat.swift` | 格式的能力與副檔名、格式與尺寸的選擇、`ExportSettings` |
 | `ExportPlan.swift` | `ExportSource`（原檔的資訊）、`ExportPlan`（輸出的預告）、`ExportError` |
 | `PixelTransform.swift` | EXIF 方向與使用者的旋轉合併成一次轉換 |
-| `Bitmap.swift` | 像素的解壓、鋪白、縮放、旋轉（vImage） |
-| `ImageExporter.swift` | 解碼、處理、編碼、寫到指定的路徑 |
+| `Bitmap.swift` | 像素的解壓、鋪白、切出一塊、縮放、旋轉（vImage） |
+| `ImageExporter.swift` | 解碼、處理、編碼、寫到指定的路徑，或回傳 PNG 的資料 |
+| `Markup/` | 標記，見 [標記的程式介面](markup.md) |
 
 ## 編輯狀態
 
@@ -25,6 +26,8 @@ let state = EditState(imageSize: decoded.pixelSize, ratio: 記住的比例)   //
 state.rotation; state.crop; state.ratio
 state.canvasSize          // 旋轉之後的圖片尺寸，crop 的座標以它為準
 state.isCropped           // 框等於整張圖就是沒有裁切
+state.markups             // 標記，座標和 crop 相同；旋轉時跟著轉，裁切不影響它
+state.hasEdits            // 有旋轉、裁切或標記
 state.rotatedLeft(); state.rotatedRight(); state.with(ratio: .square); state.reset()
 
 // 拖曳。point 以圖片的左上角為原點、y 向下、單位是畫面的點；scale 是一個像素在畫面上幾點
@@ -51,6 +54,7 @@ CropHandle.topLeft.position(on: state.crop)                                     
 let source = try await ExportSource.load(path: path, frame: 動畫的第幾格或 nil)     // 換圖後在背景讀一次，不解碼
 let plan = ExportPlan(source: source, edit: 面板開著 ? state : nil, settings: editSettings.exportSettings)
 plan.outputSize; plan.format; plan.fileName      // 面板的「1600 × 1200 · JPEG」
+plan.markups                                      // 由 edit 帶進來
 plan.problem                                      // 不用解碼就知道的原因：超過 2.5 億像素、超過格式的單邊上限
 ```
 
@@ -67,6 +71,7 @@ try await FileOperations.restore(trashed)                 // ⇧⌘Z
 另存：`NewFile.create(named: plan.format.fileName(from: 使用者填的名稱), in: 選的資料夾)`，撞名時回傳的檔名會有編號。
 
 - 預告與輸出用同一個 `ExportPlan`，寬高與格式一定相同。使用者按下匯出的那一刻建立 `plan`，之後的換圖與調整就不影響它。
+- `ImageExporter.pngData(plan, from: path, frame: frame)` 不寫檔，回傳 PNG 的 `Data`（給剪貼簿用）。和 `write` 走同一條路，不管 `plan.format` 是什麼。
 - `ImageExporter.write` 在背景執行，取消呼叫它的 `Task` 會在下一個步驟之間停下（解碼、編碼本身不能中斷）。`url` 必須還沒有檔案；失敗與取消不留檔案。
 - 錯誤有三類：`ExportError`（原檔與格式的問題）、`FileOperationError`（寫入的問題）、`CancellationError`。
 - `FileOperationError.sourceChanged` 是原檔在顯示之後被換成另一種尺寸，裁切框已經對不上。
@@ -91,7 +96,7 @@ try await FileOperations.restore(trashed)                 // ⇧⌘Z
 
 ### 像素怎麼處理
 
-順序是：解碼 → 裁切 → 換成 8 或 16 位元 → 鋪白 → 縮小 → 套用方向與旋轉 → 編碼。
+順序是：解碼 → 裁切 → 換成 8 或 16 位元 → 鋪白 → 標記 → 縮小 → 套用方向與旋轉 → 編碼。有馬賽克時，裁切先多留被切到的格子，加完標記再切掉。標記的部分見 [標記的程式介面](markup.md) 的「輸出」。
 
 - **不要用 `CGContext` 處理有透明度的圖**：它只接受預乘的格式，半透明的像素會失真。`Bitmap` 維持檔案原本的存法。
 - 解碼用 `CGImageSourceCreateImageAtIndex`，不套用方向。動畫也用它，得到的是合成好的整格；`AnimationDecoder` 走縮圖功能，半透明的像素會變成預乘的，只給播放用。

@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// 一張圖的編輯內容：旋轉、裁切範圍與目前的比例。每個操作都回傳新的值，舊的可以直接留在復原紀錄裡。
+/// 一張圖的編輯內容：旋轉、裁切範圍、目前的比例與標記。每個操作都回傳新的值，舊的可以直接留在復原紀錄裡。
 ///
 /// 任何時候 `crop` 都在圖片內、是整數、符合 `ratio` 的規則，而且就是會輸出的範圍，沒有另一份浮點數的框。
 struct EditState: Equatable, Sendable {
@@ -11,6 +11,8 @@ struct EditState: Equatable, Sendable {
     /// 座標是旋轉之後的圖。
     private(set) var crop: CropRect
     private(set) var ratio: CropRatio
+    /// 由下到上（馬賽克例外，一律畫在最下面）。座標和 `crop` 相同，是旋轉之後的圖。
+    private(set) var markups: [Markup] = []
 
     /// 剛換到一張圖的狀態：沒有旋轉，框是這個比例下最大、置中的。
     init(imageSize: PixelSize, ratio: CropRatio = .free) {
@@ -23,14 +25,22 @@ struct EditState: Equatable, Sendable {
     var canvasSize: PixelSize { rotation.swapsSides ? imageSize.swapped : imageSize }
     /// 框等於整張圖就是沒有裁切。
     var isCropped: Bool { crop.size != canvasSize }
+    /// 有旋轉、裁切或標記。
+    var hasEdits: Bool { rotation != .none || isCropped || !markups.isEmpty }
 
     // MARK: 操作
 
-    func rotatedLeft() -> EditState { rotated(-1, crop.rotatedLeft(in: canvasSize)) }
-    func rotatedRight() -> EditState { rotated(1, crop.rotatedRight(in: canvasSize)) }
+    func rotatedLeft() -> EditState {
+        rotated(-1, crop.rotatedLeft(in: canvasSize), markups.map { $0.rotatedLeft(in: canvasSize) })
+    }
 
-    private func rotated(_ quarterTurns: Int, _ crop: CropRect) -> EditState {
+    func rotatedRight() -> EditState {
+        rotated(1, crop.rotatedRight(in: canvasSize), markups.map { $0.rotatedRight(in: canvasSize) })
+    }
+
+    private func rotated(_ quarterTurns: Int, _ crop: CropRect, _ markups: [Markup]) -> EditState {
         var new = self
+        new.markups = markups
         new.rotation = rotation.adding(quarterTurns: quarterTurns)
         new.crop = crop
         new.ratio = ratio.rotated
@@ -76,6 +86,31 @@ struct EditState: Equatable, Sendable {
         case .resize(let handle):
             new.crop = resized(handle, by: translation)
         }
+        return new
+    }
+
+    // MARK: 標記
+
+    func markup(_ id: Markup.ID) -> Markup? { markups.first { $0.id == id } }
+
+    /// 加在最上面。
+    func adding(_ markup: Markup) -> EditState {
+        var new = self
+        new.markups.append(markup)
+        return new
+    }
+
+    /// 換成 `id` 相同的新內容，上下順序不變。拖曳時每次都對**按下時**的物件算出新的值再放進來。沒有這個物件時不變。
+    func replacing(_ markup: Markup) -> EditState {
+        guard let index = markups.firstIndex(where: { $0.id == markup.id }) else { return self }
+        var new = self
+        new.markups[index] = markup
+        return new
+    }
+
+    func removing(_ id: Markup.ID) -> EditState {
+        var new = self
+        new.markups.removeAll { $0.id == id }
         return new
     }
 

@@ -32,4 +32,16 @@ struct PixelTransform: Equatable, Sendable {
         if isMirrored { rect.x = stored.width - rect.x - rect.width }
         return rect
     }
+
+    /// `storedRect` 反過來：儲存的像素的一塊，在輸出的座標是哪一塊。
+    func canvasRect(of rect: CropRect, stored: PixelSize) -> CropRect {
+        var rect = rect
+        if isMirrored { rect.x = stored.width - rect.x - rect.width }
+        var canvas = stored
+        for _ in 0..<rotation.quarterTurns {
+            rect = rect.rotatedRight(in: canvas)
+            canvas = canvas.swapped
+        }
+        return rect
+    }
 }

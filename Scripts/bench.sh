@@ -45,7 +45,7 @@ if [ "$MODE" = "export" ]; then
 import json, sys
 r = json.load(open(sys.argv[1]))
 print(f"輸出一張圖的時間（毫秒，3 次的中位數；括號裡是期間的記憶體尖峰 MB）。除錯版，開始之前 {r['idleMemory']:.0f} MB。")
-print("half2048 是裁掉一半、縮到長邊 2048、存成 JPEG。")
+print("half2048 是裁掉一半、縮到長邊 2048、存成 JPEG。markups20 是加上 20 個標記存成 JPEG。")
 jobs = list(dict.fromkeys(row["job"] for row in r["rows"]))
 print(f"{'':24}" + "".join(f"{j:>15}" for j in jobs))
 for name in dict.fromkeys(row["name"] for row in r["rows"]):
@@ -54,6 +54,13 @@ for name in dict.fromkeys(row["name"] for row in r["rows"]):
 for row in r["rows"]:
     if row["name"] == "cropped_6000x4000.jpg" and row["job"] == "jpeg":
         print(f"E3 2400 萬像素的 JPEG 原尺寸存成 JPEG（要求 2000）：{row['time']:.0f}")
+    if row["job"] == "markups20":
+        print(f"K4 同一張加上 20 個標記（要求 3000）：{row['time']:.0f}，記憶體尖峰 {row['peakMemory']:.0f} MB")
+m = r["markups"]
+if m:
+    print(f"一筆 {m['points']:.0f} 個點：加一個點 {m['addPoint']:.4f}，重新算出路徑 {m['strokePath']:.2f}")
+    print(f"{m['hitTestObjects']:.0f} 個物件的點擊判定（全部都沒點到）：{m['hitTest']:.2f}")
+    print(f"馬賽克的預覽，佔畫面四分之一（要求 20）：完整解析度 {m['mosaicPreviewFull']:.1f}，螢幕等級 {m['mosaicPreviewScreen']:.1f}")
 for failure in r["failures"]: print("失敗：" + failure)
 PY
   exit 0

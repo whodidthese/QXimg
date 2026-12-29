@@ -26,7 +26,7 @@
 | `Scripts/bench.sh panel` | 和 `ui` 相同的項目，但側邊面板開著 | 原始數字在 `build/bench/panel.json` |
 | `Scripts/bench.sh workspace` | 加入 200 MB 的檔案、1 萬張的網格、1000 個檔案的工作空間分頁，約 2 分鐘 | 原始數字在 `build/bench/workspace.json` |
 | `Scripts/bench.sh edit` | 拖曳裁切框、旋轉與匯出，約半分鐘 | 原始數字在 `build/bench/edit.json` |
-| `Scripts/bench.sh export` | `large/` 的每張圖輸出成各種格式的時間與記憶體，約 1 分鐘 | 印出表格；原始數字在 `build/bench/export.json` |
+| `Scripts/bench.sh export` | `large/` 的每張圖輸出成各種格式的時間與記憶體，加上標記的 K4 與計算時間，約 1 分鐘 | 印出表格；原始數字在 `build/bench/export.json` |
 | `Scripts/check-strings.sh` | 檢查四種語言的翻譯有沒有缺漏 | 每個目錄都是「0 個問題」 |
 | `swift Scripts/make-icon.swift` | 重新產生 App Icon（見「App Icon」） | 印出寫入的張數；圖要自己打開看 |
 | `Scripts/make-test-samples.sh [資料夾] [--force]` | 產生測試圖，已存在的略過 | 測試腳本會自己呼叫；改了產生器要自己加 `--force` |
@@ -96,6 +96,8 @@
 | `NewFileTests` | 新檔寫進資料夾（撞名、同時寫入、失敗、取消）、暫存檔的清理（每一種差一點符合的名稱與種類） |
 | `EditStateTests` | 裁切的規則（固定種子的大量拖曳加手算的例子）、換比例、旋轉、點擊判定；輸出尺寸、格式與檔名的決定 |
 | `ImageExporterTests` | 輸出的像素逐點比對、方向、中繼資料、色彩、透明度、縮小、動畫格、單邊上限、錯誤與取消。測試圖大多在測試裡產生 |
+| `MarkupTests` | 標記的大小表、建立、Shift、手繪的精簡與平滑、旋轉、點擊判定、控制點、移動與調整、文字的外框 |
+| `MarkupExportTests` | 標記輸出後的像素：沒蓋到的不變、裁切、方向、馬賽克的平均、顏色與透明度、畫面與輸出一致、PNG 資料、馬賽克的預覽 |
 | `LanguageSettingsTests` | 系統的語言代碼對應到四種語言之一、語言設定的讀寫；重新啟動的小程序會等舊的程序結束、參數原封不動 |
 | `StoreTests` | `HistoryStore`（去重、上限、合併寫入、壞掉的檔案）、`WorkspaceSettings` 與 `EditSettings` |
 
@@ -205,6 +207,9 @@
 - vImage 不認得解出來是 10 位元、擠在一起的影像（HEIC、AVIF），`vImageBuffer_InitWithCGImage` 回傳 `kvImageInvalidImageFormat`。
 - `CGImageDestinationFinalize` 失敗時不說原因，而且資料是全部編好才一次寫出。所以輸出先編在記憶體裡，自己寫檔才知道是權限還是空間不足。
 - 交給 `CGImageDestinationCreateWithData` 的 `NSMutableData` 要先留足容量。讓它邊寫邊長大的話，每次換大一點的區塊，放掉的舊區塊系統不會馬上收回，連續輸出時每一張多留一份輸出檔大小的記憶體（4800 萬像素的 TIFF 每張 50 MB）。`ImageExporterTests.testRepeatedExportsDoNotPileUpMemory` 會擋住。`malloc_zone_pressure_relief` 對這種區塊沒有作用。
+- 同一條線畫在大小不同的 `CGContext` 裡，邊緣像素的覆蓋率偶爾差 1/255（macOS 27 實測）。要逐點相同的結果，分塊的大小與位置必須固定。
+- 系統字體的字寬不和字級成正比（字距依字級調整），表情符號也是。要畫成別的大小時縮放整個結果，不要換字級重排。
+- 固定行高時，TextKit 1 會把含替代字體的行（中文、表情符號）與空白行的基線往下放，TextKit 2 不會。
 - 外接硬碟常見的 exFAT 不支援 `RENAME_EXCL`（`ENOTSUP`）。
 
 **簽章**

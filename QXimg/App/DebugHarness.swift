@@ -466,6 +466,8 @@ enum ExportBench {
         var failures: [String] = []
         /// 開始之前的記憶體用量（MB）。
         var idleMemory = 0.0
+        /// 標記的計算（毫秒），見 `measureMarkups`。
+        var markups: [String: Double] = [:]
     }
 
     @concurrent static func run(folder: URL, output: URL) async {
@@ -503,11 +505,17 @@ enum ExportBench {
                 let size = source.pixelSize
                 let half = EditState(imageSize: size).dragging(.resize(.right), by: CGSize(width: -size.width / 2, height: 0))
                 jobs.append(("half2048", ExportPlan(source: source, edit: half, settings: ExportSettings(size: .longSide(2048), format: .format(.jpeg)))))
+                // 規格 K4。
+                if url.lastPathComponent == "cropped_6000x4000.jpg" {
+                    let edit = sampleMarkups(canvas: size).reduce(EditState(imageSize: size)) { $0.adding($1) }
+                    jobs.insert(("markups20", ExportPlan(source: source, edit: edit, settings: ExportSettings(format: .format(.jpeg)))), at: 1)
+                }
                 for (name, plan) in jobs {
                     let result = try await measure(plan, url, in: work)
                     report.rows.append(.init(name: url.lastPathComponent, job: name, megapixels: Double(size.width * size.height) / 1_000_000,
                                              time: result.time, peakMemory: result.memory, fileSize: result.size))
                 }
+                if url.lastPathComponent == "cropped_6000x4000.jpg" { report.markups = try await measureMarkups(url) }
             } catch {
                 report.failures.append("\(url.lastPathComponent)：\(error)")
             }
@@ -517,6 +525,80 @@ enum ExportBench {
         } catch {
             DebugHarness.log("量測結果寫入失敗：\(error)")
         }
+    }
+
+    /// 20 個標記：每一種工具都有，其中 2 個馬賽克、2 筆各 2000 個點的手繪。
+    private static func sampleMarkups(canvas: PixelSize) -> [Markup] {
+        let width = Double(canvas.width), height = Double(canvas.height)
+        func point(_ x: Double, _ y: Double) -> MarkupPoint { MarkupPoint(x: x * width, y: y * height) }
+        func rect(_ x: Double, _ y: Double) -> MarkupRect { MarkupRect(point(x, y), point(x + 0.2, y + 0.2)) }
+        /// 繞著整張圖來回的一筆，沒有精簡過。
+        func scribble(_ phase: Double, _ count: Int) -> [MarkupPoint] {
+            (0..<count).map { i in
+                let t = Double(i) / Double(count)
+                return point(0.05 + 0.9 * t, 0.5 + 0.4 * sin(t * 60 + phase))
+            }
+        }
+        var shapes: [(MarkupShape, MarkupColor)] = [
+            (.pen(scribble(0, 2000)), .red), (.pen(scribble(1.5, 2000)), .blue),
+            (.mosaic(CropRect(x: canvas.width / 10, y: canvas.height / 10, width: canvas.width / 2, height: canvas.height / 2)), .red),
+            (.mosaic(CropRect(x: canvas.width / 2, y: canvas.height / 2, width: canvas.width / 3, height: canvas.height / 3)), .red),
+            (.highlighter(scribble(3, 200)), .yellow), (.highlighter([point(0.1, 0.8), point(0.9, 0.82)]), .yellow),
+        ]
+        for i in 0..<3 {
+            let x = 0.1 + 0.25 * Double(i)
+            shapes += [(.arrow(from: point(x, 0.1), to: point(x + 0.2, 0.4)), .red), (.line(from: point(x, 0.9), to: point(x + 0.2, 0.6)), .green),
+                       (.rectangle(rect(x, 0.2)), .orange), (.ellipse(rect(x, 0.6)), .purple)]
+        }
+        let markups = shapes.map { Markup(shape: $0.0, style: MarkupStyle(color: $0.1)) }
+        return markups + ["Hello 標記\n第二行", "日本語 😀🎉"].enumerated().compactMap {
+            Markup.text($1, at: point(0.2, 0.3 + 0.3 * Double($0)).cgPoint, style: MarkupStyle(size: .large), canvas: canvas)
+        }
+    }
+
+    /// 標記的計算：畫一筆、點擊判定、馬賽克的預覽。
+    private static func measureMarkups(_ url: URL) async throws -> [String: Double] {
+        let clock = ContinuousClock()
+        func median(_ count: Int, _ body: () -> Void) -> Double {
+            (0..<count).map { _ in clock.measure(body) / .milliseconds(1) }.sorted()[count / 2]
+        }
+        let decoded = try ImageDecoder.decode(path: url.path, maxPixelSize: ImageDecoder.maximumPixelSize)
+        let canvas = decoded.pixelSize
+        var result: [String: Double] = [:]
+
+        // 每一步相隔比精簡的距離遠，2000 個點都會留下來。
+        guard var draft = MarkupDraft(tool: .pen, at: CGPoint(x: 10, y: 10), style: MarkupStyle(), canvas: canvas) else { return [:] }
+        for i in 1..<2000 { draft.move(to: CGPoint(x: 10 + Double(i % 1000) * 5, y: 10 + Double(i)), shift: false) }
+        var step = 0.0
+        result["addPoint"] = median(101) {
+            step += 5
+            draft.move(to: CGPoint(x: 10 + step, y: 2010), shift: false)
+        }
+        guard let stroke = draft.markup, case .pen(let points) = stroke.shape else { return [:] }
+        result["points"] = Double(points.count)
+        result["strokePath"] = median(21) { _ = StrokeCurve.path(points, lineWidth: 15) }
+
+        // 100 個物件，其中 5 筆各 2000 個點；點在什麼都沒有的地方，全部都要檢查一次。
+        let samples = sampleMarkups(canvas: canvas)
+        var markups = Array(repeating: samples[0], count: 5)
+        while markups.count < 100 { markups += samples.filter { $0.tool != .pen && $0.tool != .mosaic }.prefix(100 - markups.count) }
+        let miss = CGPoint(x: Double(canvas.width) * 0.03, y: Double(canvas.height) * 0.5)
+        result["hitTestObjects"] = Double(markups.count)
+        result["hitTest"] = median(21) { if markups.hit(at: miss, scale: 0.3, canvas: canvas) != nil { DebugHarness.log("量測的位置不該點到東西") } }
+
+        // 佔畫面四分之一的馬賽克。完整解析度與螢幕等級各量一次。
+        let rect = CropRect(x: canvas.width / 5, y: canvas.height / 5, width: canvas.width / 2, height: canvas.height / 2)
+        let screen = try ImageDecoder.decode(path: url.path, maxPixelSize: 1920)
+        for (name, image) in [("mosaicPreviewFull", decoded.image), ("mosaicPreviewScreen", screen.image)] {
+            var times: [Double] = []
+            for _ in 0..<11 {
+                let start = clock.now
+                _ = await MosaicPreview.make(rect: rect, image: image, imageSize: canvas, rotation: .none)
+                times.append((clock.now - start) / .milliseconds(1))
+            }
+            result[name] = times.sorted()[5]
+        }
+        return result
     }
 
     private static func measure(_ plan: ExportPlan, _ url: URL, in work: URL) async throws -> (time: Double, memory: Double, size: Double) {

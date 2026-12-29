@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import XCTest
 
 /// 圖檔裡儲存的數值，沒有經過預乘或色彩轉換。(0, 0) 在左上角。
-private struct Samples: Equatable {
+struct Samples: Equatable {
     var width: Int
     var height: Int
     /// 灰階 1、灰階加透明度 2、RGB 3、RGBA 4。
@@ -596,6 +596,6 @@ final class ImageExporterTests: TemporaryFolderTestCase {
     }
 }
 
-private extension Samples {
+extension Samples {
     var size: PixelSize { PixelSize(width: width, height: height) }
 }

@@ -11,6 +11,12 @@ struct CropRect: Hashable, Sendable {
     var size: PixelSize { PixelSize(width: width, height: height) }
     var cgRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 
+    /// 包含兩者的最小範圍。
+    func union(_ other: CropRect) -> CropRect {
+        let left = min(x, other.x), top = min(y, other.y)
+        return CropRect(x: left, y: top, width: max(x + width, other.x + other.width) - left, height: max(y + height, other.y + other.height) - top)
+    }
+
     /// 圖片向右轉 90 度之後，同一塊內容的位置。`canvas` 是轉之前的圖片尺寸。
     func rotatedRight(in canvas: PixelSize) -> CropRect {
         CropRect(x: canvas.height - y - height, y: x, width: height, height: width)

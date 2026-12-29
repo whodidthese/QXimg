@@ -69,16 +69,19 @@ struct ExportPlan: Hashable, Sendable {
     var quality: Int
     /// 撞名時檔案層會再加編號。
     var fileName: String
+    /// 座標是旋轉之後、裁切之前的圖。
+    var markups: [Markup] = []
 }
 
 extension ExportPlan {
-    /// - Parameter edit: 編輯面板關著時是 `nil`，等於沒有旋轉與裁切。
+    /// - Parameter edit: 編輯面板關著時是 `nil`，等於沒有旋轉、裁切與標記。
     init(source: ExportSource, edit: EditState?, settings: ExportSettings, writable: [OutputFormat] = OutputFormat.writable) {
         let edit = edit ?? EditState(imageSize: source.pixelSize)
         let format = Self.format(settings.format, for: source, writable: writable)
         self.init(imageSize: edit.imageSize, rotation: edit.rotation, crop: edit.isCropped ? edit.crop : nil,
                   outputSize: settings.size.applied(to: edit.crop.size), format: format,
-                  quality: min(max(settings.quality, 1), 100), fileName: format.fileName(from: source.fileName))
+                  quality: min(max(settings.quality, 1), 100), fileName: format.fileName(from: source.fileName),
+                  markups: edit.markups)
     }
 
     /// 選的格式這台系統不能寫時，當成「與原檔相同」。
